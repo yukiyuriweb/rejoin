@@ -250,13 +250,15 @@ func deleteSession(_ session: Session) throws {
     }
 }
 
-func loadAll() -> (sessions: [Session], errors: [String]) {
+func loadAll(onProgress: ((Int, Int) -> Void)? = nil) -> (sessions: [Session], errors: [String]) {
     let loaders: [(Tool, () throws -> [Session])] = [
         (.codex, loadCodex), (.claude, loadClaude), (.antigravity, loadAntigravity), (.copilot, loadCopilot),
     ]
     var sessions: [Session] = [], errors: [String] = []
-    for (tool, load) in loaders {
+    onProgress?(0, loaders.count)
+    for (index, (tool, load)) in loaders.enumerated() {
         do { sessions += try load() } catch { errors.append("\(tool.name): \(error.localizedDescription)") }
+        onProgress?(index + 1, loaders.count)
     }
     return (sessions.sorted { $0.updated > $1.updated }, errors)
 }
@@ -286,17 +288,29 @@ final class Store: ObservableObject {
         let task = Task {
             let (sessions, errors) = await Task.detached { loadAll() }.value
             guard !Task.isCancelled else { return }
-            let archived = self.localArchive
-            self.sessions = sessions.map { session in
-                guard session.tool != .codex else { return session }
-                var session = session
-                session.isArchived = archived.contains(session.id)
-                return session
-            }
+            self.sessions = withLocalArchive(sessions)
             self.errors = errors
         }
         reloadTask = task
         return task
+    }
+
+    func sessionsForSharing(onProgress: @escaping @Sendable (Int, Int) -> Void) async throws -> [Session] {
+        let result = await Task.detached(priority: .userInitiated) { loadAll(onProgress: onProgress) }.value
+        guard result.errors.isEmpty else {
+            throw fail(result.errors.joined(separator: "\n"))
+        }
+        return withLocalArchive(result.sessions)
+    }
+
+    private func withLocalArchive(_ sessions: [Session]) -> [Session] {
+        let archived = localArchive
+        return sessions.map { session in
+            guard session.tool != .codex else { return session }
+            var session = session
+            session.isArchived = archived.contains(session.id)
+            return session
+        }
     }
 
     func reloadUsage() {

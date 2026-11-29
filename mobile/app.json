@@ -1,0 +1,38 @@
+{
+  "expo": {
+    "name": "Rejoin",
+    "slug": "rejoin-mobile",
+    "scheme": "rejoin-mobile",
+    "version": "0.1.6",
+    "runtimeVersion": { "policy": "appVersion" },
+    "updates": {
+      "url": "https://u.expo.dev/859a0424-b820-405e-9a47-b35c01fed770"
+    },
+    "platforms": [
+      "android",
+      "web"
+    ],
+    "userInterfaceStyle": "automatic",
+    "android": {
+      "package": "local.rejoin.mobile",
+      "versionCode": 7,
+      "allowBackup": false,
+      "icon": "./assets/icon.png",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/icon-foreground.png",
+        "backgroundImage": "./assets/icon-background.png",
+        "monochromeImage": "./assets/icon-monochrome.png"
+      }
+    },
+    "extra": {
+      "eas": {
+        "projectId": "859a0424-b820-405e-9a47-b35c01fed770"
+      }
+    },
+    "owner": "yukiyuriweb",
+    "plugins": [
+      "expo-router",
+      "expo-status-bar"
+    ]
+  }
+}

@@ -1,0 +1,9 @@
+node_modules/
+.expo/
+android/
+!modules/**/android/
+!modules/**/android/**
+dist/
+credentials.json
+*.jks
+*.apk
