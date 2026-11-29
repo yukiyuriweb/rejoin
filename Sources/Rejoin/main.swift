@@ -418,11 +418,12 @@ struct RejoinApp: App {
         Window("Rejoin", id: "main") {
             ContentView()
                 .environmentObject(appDelegate.store)
+                .background(MainWindowTracker(appDelegate: appDelegate))
         }
         .commands { FontSizeCommands() }
 
         MenuBarExtra("Rejoin Usage", systemImage: "gauge.with.dots.needle.50percent") {
-            UsageMenu()
+            UsageMenu(showMainWindow: appDelegate.showMainWindow)
                 .environmentObject(appDelegate.store)
         }
         .menuBarExtraStyle(.window)

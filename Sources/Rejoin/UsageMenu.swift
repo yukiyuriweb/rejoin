@@ -2,8 +2,8 @@ import ServiceManagement
 import SwiftUI
 
 struct UsageMenu: View {
+    let showMainWindow: () -> Void
     @EnvironmentObject private var store: Store
-    @Environment(\.openWindow) private var openWindow
     @State private var openAtLogin = false
 
     var body: some View {
@@ -51,10 +51,7 @@ struct UsageMenu: View {
 
     private var footer: some View {
         HStack {
-            Button {
-                NSApp.activate()
-                openWindow(id: "main")
-            } label: {
+            Button(action: showMainWindow) {
                 Label("Open Rejoin", systemImage: "macwindow")
             }
             Spacer()

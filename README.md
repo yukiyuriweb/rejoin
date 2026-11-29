@@ -32,7 +32,7 @@ Rejoin deletes Codex sessions through `codex delete --force` and moves Claude Co
 
 Click the gauge icon in the macOS menu bar to see your usage and reset times in local time. Codex reads the active ChatGPT account's limits through `codex app-server`. Open the panel or click its refresh button to reload usage. A missing or expired window displays `—` until a current value arrives.
 
-Right-click or Control-click the gauge to open the Rejoin window, refresh sessions and usage, toggle Open at Login, or quit.
+Closing the Rejoin window removes it from the Dock and the ⌘Tab switcher while keeping the gauge in the menu bar. Open the usage panel and choose **Open Rejoin** to bring the window back. The **…** menu lets you refresh, toggle Open at Login, or quit.
 
 Claude Code reports limits through its [status line](https://code.claude.com/docs/en/statusline) after an API response on supported plans. Set up the connection once in your Claude Code settings, normally `~/.claude/settings.json`.
 
