@@ -196,6 +196,7 @@ struct ContentView: View {
     @State private var search = ""
     @State private var filter: SessionFilter = .active
     @State private var pendingDelete: Session?
+    @State private var showingMobileSharing = false
 
     var sidebarSessions: [Session] {
         store.sessions.filter(filter.includes)
@@ -253,11 +254,20 @@ struct ContentView: View {
                 if let session = selectedSession { ArchiveButton(session: session) }
             }
             ToolbarItem(placement: .primaryAction) {
+                Button { showingMobileSharing = true } label: {
+                    Label("Mobile Sharing", systemImage: "iphone.and.arrow.right.outward")
+                }
+                .help("Mobile Sharing")
+            }
+            ToolbarItem(placement: .primaryAction) {
                 Button { pendingDelete = selectedSession } label: { Label("Delete", systemImage: "trash") }
                     .keyboardShortcut(.delete)
                     .disabled(!canDelete(selectedSession))
                     .help("Delete")
             }
+        }
+        .sheet(isPresented: $showingMobileSharing) {
+            MobileSharingView()
         }
         .confirmationDialog(deleteTitle, isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }),
                             presenting: pendingDelete) { s in
