@@ -165,7 +165,7 @@ export function ConversationScreen() {
 
 export function Reader({ tool }: { tool: Session['tool'] }) {
   const { palette } = useReaderTheme();
-  const { snapshot, busy, status, refresh } = useSessions();
+  const { snapshot, busy, status, progress, refresh } = useSessions();
   const router = useRouter();
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<Filter>('all');
@@ -206,6 +206,15 @@ export function Reader({ tool }: { tool: Session['tool'] }) {
           </View>
         </View>
         {subtitle ? <Text accessibilityLiveRegion="polite" style={[styles.meta, { color: status ? palette.ink : palette.muted }]}>{subtitle}</Text> : null}
+        {progress && (
+          <View accessibilityRole="progressbar"
+            aria-valuemin={0} aria-valuemax={progress.total} aria-valuenow={progress.completed}
+            style={[styles.progressTrack, { backgroundColor: palette.control }]}>
+            <View style={[styles.progressFill, {
+              backgroundColor: palette.accent, width: `${progress.completed / progress.total * 100}%`,
+            }]} />
+          </View>
+        )}
         {!snapshot && !busy && <View style={styles.connect}>
           <Action label={t.connect} onPress={refresh} primary disabled={!canSync} palette={palette} />
         </View>}
@@ -238,7 +247,7 @@ export function Reader({ tool }: { tool: Session['tool'] }) {
           <FlatList data={sessions} keyExtractor={session => session.id} keyboardShouldPersistTaps="handled"
             contentContainerStyle={styles.list}
             ListEmptyComponent={
-              <Text style={[styles.empty, { color: palette.muted }]}>{toolSessions.length ? t.noMatch : t.empty}</Text>
+              <Text style={[styles.empty, { color: palette.muted }]}>{toolSessions.length ? t.noMatch : busy ? t.waitingForSessions : t.empty}</Text>
             }
             renderItem={({ item }) => (
               <Pressable accessibilityRole="button" onPress={() => router.push({ pathname: '/conversation/[id]', params: { id: item.id } })} style={({ pressed }) => [
@@ -267,6 +276,8 @@ const styles = StyleSheet.create({
   headerActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   iconButton: { width: 44, height: 44, borderWidth: StyleSheet.hairlineWidth, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
   connect: { alignItems: 'flex-start', marginTop: 12 },
+  progressTrack: { height: 4, marginTop: 5, borderRadius: 2, overflow: 'hidden' },
+  progressFill: { height: '100%' },
   action: { paddingHorizontal: 12, minHeight: 44, justifyContent: 'center', borderRadius: 9, borderWidth: StyleSheet.hairlineWidth },
   actionText: { fontSize: 14, fontWeight: '600' },
   dim: { opacity: 0.55 },

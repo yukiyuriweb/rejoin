@@ -213,9 +213,10 @@ actor DriveSharing {
                 cleanupPending = true
             }
         }
-        if !cleanupPending, deferred == 0 { lastSources = sources }
-        return SyncResult(uploaded: uploaded, unavailable: next.count(where: \.transcriptUnavailable),
-                          deferred: deferred, cleanupPending: cleanupPending)
+        let unavailable = next.count(where: \.transcriptUnavailable)
+        if !cleanupPending, deferred == 0, unavailable == 0 { lastSources = sources }
+        return SyncResult(uploaded: uploaded, unavailable: unavailable, deferred: deferred,
+                          cleanupPending: cleanupPending)
     }
 
     private static func isSessionFile(_ name: String) -> Bool {

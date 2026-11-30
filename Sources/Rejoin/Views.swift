@@ -255,7 +255,7 @@ struct ContentView: View {
             }
             ToolbarItem(placement: .primaryAction) {
                 Button { showingMobileSharing = true } label: {
-                    Label("Mobile Sharing", systemImage: "iphone.and.arrow.right.outward")
+                    Label("Mobile Sharing", systemImage: "iphone")
                 }
                 .help("Mobile Sharing")
             }

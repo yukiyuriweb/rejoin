@@ -10,7 +10,15 @@ export class DriveError extends Error {
   }
 }
 
-export async function fetchSnapshot(accessToken: string, previous: Snapshot | null): Promise<Snapshot | null> {
+export type SnapshotProgress =
+  | { phase: 'checking' }
+  | { phase: 'downloading'; total: number; completed: number; session?: CachedSession };
+
+export async function fetchSnapshot(
+  accessToken: string,
+  previous: Snapshot | null,
+  onProgress?: (progress: SnapshotProgress) => void,
+): Promise<Snapshot | null> {
   const headers = { Authorization: `Bearer ${accessToken}` };
   const query = 'spaces=appDataFolder&pageSize=100'
     + '&q=' + encodeURIComponent(`trashed = false and name = '${indexName}'`)
@@ -34,6 +42,7 @@ export async function fetchSnapshot(accessToken: string, previous: Snapshot | nu
   }
 
   async function pull() {
+    onProgress?.({ phase: 'checking' });
     let pageToken = '';
     do {
       const raw = await request(filesURL + '?' + query + pageToken);
@@ -47,22 +56,24 @@ export async function fetchSnapshot(accessToken: string, previous: Snapshot | nu
             && index.sessions.every(entry => cached.get(entry.id)?.fileId === entry.fileId)) {
           return previous;
         }
-        const next: CachedSession[] = [];
+        const pending = index.sessions.filter(entry => cached.get(entry.id)?.fileId !== entry.fileId);
+        const total = pending.length;
+        let completed = 0;
+        if (total > 0) onProgress?.({ phase: 'downloading', total, completed });
         const batchSize = 4;
-        for (let offset = 0; offset < index.sessions.length; offset += batchSize) {
-          const batch = index.sessions.slice(offset, offset + batchSize);
+        for (let offset = 0; offset < total; offset += batchSize) {
+          const batch = pending.slice(offset, offset + batchSize);
           const results = await Promise.allSettled(batch.map(async entry => {
-            const local = cached.get(entry.id);
-            if (local?.fileId === entry.fileId) return local;
-            const session = parseSession(await download(entry.fileId), entry.id);
-            return { ...session, fileId: entry.fileId };
+            const body = parseSession(await download(entry.fileId), entry.id);
+            const session = { ...body, fileId: entry.fileId };
+            cached.set(entry.id, session);
+            onProgress?.({ phase: 'downloading', total, completed: ++completed, session });
           }));
           for (const result of results) {
             if (result.status === 'rejected') throw result.reason;
-            next.push(result.value);
           }
         }
-        return orderedSnapshot(index.exportedAt, next);
+        return orderedSnapshot(index.exportedAt, index.sessions.map(entry => cached.get(entry.id)!));
       }
       pageToken = page.nextPageToken ? '&pageToken=' + encodeURIComponent(page.nextPageToken) : '';
     } while (pageToken);

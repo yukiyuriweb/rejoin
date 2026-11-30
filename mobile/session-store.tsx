@@ -1,15 +1,16 @@
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
 import { Alert } from 'react-native';
 
-import { DriveError, driveAccess, fetchSnapshot } from './drive';
-import { InvalidDriveData, parseSnapshot, type Snapshot } from './snapshot';
+import { DriveError, driveAccess, fetchSnapshot, type SnapshotProgress } from './drive';
+import { InvalidDriveData, orderedSnapshot, parseSnapshot, type CachedSession, type Snapshot } from './snapshot';
 import { strings as t } from './strings';
 
 interface SessionStore {
   snapshot: Snapshot | null;
   busy: boolean;
   status: string;
+  progress: { completed: number; total: number } | null;
   refresh(): void;
   clearLocalCopy(): void;
 }
@@ -26,14 +27,39 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
   const [busy, setBusy] = useState(true);
   const [status, setStatus] = useState('');
+  const [progress, setProgress] = useState<SessionStore['progress']>(null);
+  const [staged, setStaged] = useState<CachedSession[]>([]);
   const operation = useRef(true);
+
+  const visibleSnapshot = useMemo(() => {
+    if (!staged.length) return snapshot;
+    const visible = new Map(snapshot?.sessions.map(session => [session.id, session]));
+    for (const session of staged) visible.set(session.id, session);
+    return orderedSnapshot(snapshot?.exportedAt ?? staged[0].updated, [...visible.values()]);
+  }, [snapshot, staged]);
+
+  function showProgress(event: SnapshotProgress) {
+    if (event.phase === 'checking') {
+      setStaged([]);
+      setProgress(null);
+      setStatus(t.checking);
+      return;
+    }
+    const { completed, total, session } = event;
+    setProgress({ completed, total });
+    setStatus(t.downloading(completed, total));
+    if (session) setStaged(current => [...current, session]);
+  }
 
   async function sync() {
     if (!driveAccess.authorize) return;
     const token = await driveAccess.authorize(true);
-    if (!token) return;
+    if (!token) {
+      setStatus('');
+      return;
+    }
 
-    const next = await fetchSnapshot(token, snapshot);
+    const next = await fetchSnapshot(token, snapshot, showProgress);
     if (next === null) {
       setStatus(t.missing);
       return;
@@ -42,6 +68,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       setStatus(t.upToDate);
       return;
     }
+    setProgress(null);
+    setStatus(t.saving);
     try {
       await driveAccess.saveSnapshot(JSON.stringify(next));
     } catch {
@@ -69,12 +97,14 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     if (operation.current) return;
     operation.current = true;
     setBusy(true);
-    setStatus('');
+    setStatus(t.checking);
     void sync().catch(showSyncError).finally(finish);
   }
 
   function finish() {
     operation.current = false;
+    setStaged([]);
+    setProgress(null);
     setBusy(false);
   }
 
@@ -110,7 +140,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   }
 
   return (
-    <SessionContext.Provider value={{ snapshot, busy, status, refresh, clearLocalCopy }}>
+    <SessionContext.Provider value={{ snapshot: visibleSnapshot, busy, status, progress, refresh, clearLocalCopy }}>
       {children}
     </SessionContext.Provider>
   );
