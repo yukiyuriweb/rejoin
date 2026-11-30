@@ -6,6 +6,17 @@ final class RejoinAppDelegate: NSObject, NSApplicationDelegate {
     let store = Store()
     private weak var mainWindow: NSWindow?
     private var openWindow: OpenWindowAction?
+    private var periodicSync: Task<Void, Never>?
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        periodicSync = Task { [store] in
+            await store.mobileSharing.startPeriodicSync(store: store)
+        }
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        periodicSync?.cancel()
+    }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 

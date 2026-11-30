@@ -255,7 +255,7 @@ struct ContentView: View {
             }
             ToolbarItem(placement: .primaryAction) {
                 Button { showingMobileSharing = true } label: {
-                    Label("Mobile Sharing", systemImage: "iphone.and.arrow.right.outward")
+                    Label("Mobile Sharing", systemImage: "iphone")
                 }
                 .help("Mobile Sharing")
             }
@@ -267,7 +267,7 @@ struct ContentView: View {
             }
         }
         .sheet(isPresented: $showingMobileSharing) {
-            MobileSharingView()
+            MobileSharingView(sharing: store.mobileSharing)
         }
         .confirmationDialog(deleteTitle, isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }),
                             presenting: pendingDelete) { s in

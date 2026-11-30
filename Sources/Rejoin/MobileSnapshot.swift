@@ -1,56 +1,89 @@
+import CryptoKit
 import Foundation
 
-struct MobileSnapshot: Codable, Sendable {
+struct DriveSessionIndex: Codable, Sendable {
+    static let name = "rejoin-session-index-v2.json"
+    static let sessionPrefix = "rejoin-session-v2-"
     let version: Int
     let exportedAt: Date
     let sessions: [Entry]
 
-    struct Entry: Codable, Sendable {
+    struct Entry: Codable, Equatable, Sendable {
         let id: String
-        let tool: String
-        let title: String
-        let updated: Date
-        let isArchived: Bool
-        let transcriptUnavailable: Bool?
-        let messages: [EntryMessage]
+        let fileId: String
+        let source: String
+        let transcriptUnavailable: Bool
     }
 
-    struct EntryMessage: Codable, Sendable {
+    static func encoder() -> JSONEncoder {
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        encoder.outputFormatting = .sortedKeys
+        return encoder
+    }
+
+    static func digest(_ data: Data) -> String {
+        SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+    }
+}
+
+struct MobileSession: Encodable {
+    let id: String
+    let tool: String
+    let title: String
+    let updated: Date
+    let isArchived: Bool
+    let transcriptUnavailable: Bool
+    let messages: [EntryMessage]
+
+    struct EntryMessage: Encodable {
         let role: String
         let text: String?
         let count: Int?
     }
 
-    static let maximumBytes = 16 * 1024 * 1024
-
-    static func encode(_ sessions: [Session], onProgress: (Int, Int) -> Void,
-                       beforeEncoding: () -> Void) throws -> (data: Data, unavailableCount: Int) {
-        var unavailableCount = 0
-        onProgress(0, sessions.count)
-        let entries = sessions.enumerated().map { index, session in
-            defer { onProgress(index + 1, sessions.count) }
-            let transcript = try? loadTranscript(session)
-            if transcript == nil { unavailableCount += 1 }
-            let messages = (transcript ?? []).map { message in
-                switch message.role {
-                case .user: EntryMessage(role: "user", text: message.text, count: nil)
-                case .assistant: EntryMessage(role: "assistant", text: message.text, count: nil)
-                case .tools: EntryMessage(role: "tools", text: nil, count: message.toolCount)
-                }
+    init(_ session: Session) {
+        let transcript = try? loadTranscript(session)
+        id = session.id
+        tool = session.tool.rawValue
+        title = session.title
+        updated = session.updated
+        isArchived = session.isArchived
+        transcriptUnavailable = transcript == nil
+        messages = (transcript ?? []).map { message in
+            switch message.role {
+            case .user: EntryMessage(role: "user", text: message.text, count: nil)
+            case .assistant: EntryMessage(role: "assistant", text: message.text, count: nil)
+            case .tools: EntryMessage(role: "tools", text: nil, count: message.toolCount)
             }
-            return Entry(
-                id: session.id, tool: session.tool.rawValue, title: session.title,
-                updated: session.updated, isArchived: session.isArchived,
-                transcriptUnavailable: transcript == nil ? true : nil, messages: messages
+        }
+    }
+
+    static func source(for session: Session) throws -> String {
+        struct Source: Encodable {
+            let title: String
+            let updated: Date
+            let archived: Bool
+            let path: String
+            let modified: Date?
+            let size: Int?
+        }
+
+        var path = session.transcriptPath
+        var attributes: URLResourceValues?
+        if !path.isEmpty {
+            if !FileManager.default.fileExists(atPath: path),
+               FileManager.default.fileExists(atPath: path + ".zst") {
+                path += ".zst"
+            }
+            attributes = try? URL(fileURLWithPath: path).resourceValues(
+                forKeys: [.fileSizeKey, .contentModificationDateKey]
             )
         }
-        beforeEncoding()
+        let source = Source(title: session.title, updated: session.updated, archived: session.isArchived,
+                            path: path, modified: attributes?.contentModificationDate, size: attributes?.fileSize)
         let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .iso8601
-        let data = try encoder.encode(MobileSnapshot(version: 1, exportedAt: .now, sessions: entries))
-        guard data.count <= maximumBytes else {
-            throw fail(String(localized: "The all-session snapshot exceeds 16 MB. The previous upload is still available."))
-        }
-        return (data, unavailableCount)
+        encoder.outputFormatting = .sortedKeys
+        return DriveSessionIndex.digest(try encoder.encode(source))
     }
 }
