@@ -10,10 +10,11 @@ const topics = [
 const tools = Object.keys(toolNames) as (keyof typeof toolNames)[];
 const time = Date.UTC(2026, 10, 29, 0);
 const sample: Snapshot = {
-  version: 1,
+  version: 2,
   exportedAt: new Date(time).toISOString(),
   sessions: topics.map((title, index) => ({
     id: `example-${index}`,
+    fileId: `example-file-${index}`,
     title,
     tool: tools[index % tools.length],
     updated: new Date(time - index * 86400000).toISOString(),

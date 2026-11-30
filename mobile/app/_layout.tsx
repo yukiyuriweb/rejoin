@@ -4,6 +4,7 @@ import { StatusBar } from 'expo-status-bar';
 
 import { useReaderTheme } from '../Reader';
 import { SessionProvider } from '../session-store';
+import { strings as t } from '../strings';
 
 export const unstable_settings = { anchor: '(tabs)' };
 
@@ -18,6 +19,12 @@ export default function RootLayout() {
         <Stack screenOptions={{ headerShown: false }}>
           <Stack.Screen name="(tabs)" />
           <Stack.Screen name="conversation/[id]" />
+          <Stack.Screen name="settings" options={{
+            headerShown: true,
+            title: t.settings,
+            headerStyle: { backgroundColor: palette.surface },
+            headerTintColor: palette.ink,
+          }} />
         </Stack>
       </SessionProvider>
     </ThemeProvider>

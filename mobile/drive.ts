@@ -1,7 +1,8 @@
-import { maximumSnapshotBytes } from './snapshot';
+import { InvalidDriveData, orderedSnapshot, parseIndex, parseSession, type CachedSession, type Snapshot } from './snapshot';
 export { driveAccess } from './drive-access';
 
 const filesURL = 'https://www.googleapis.com/drive/v3/files';
+const indexName = 'rejoin-session-index-v2.json';
 
 export class DriveError extends Error {
   constructor(readonly status: number) {
@@ -9,39 +10,70 @@ export class DriveError extends Error {
   }
 }
 
-export async function fetchSnapshot(accessToken: string): Promise<string | null> {
-  const abort = new AbortController();
-  const deadline = setTimeout(() => abort.abort(), 30000);
+export async function fetchSnapshot(accessToken: string, previous: Snapshot | null): Promise<Snapshot | null> {
   const headers = { Authorization: `Bearer ${accessToken}` };
   const query = 'spaces=appDataFolder&pageSize=100'
-    + '&q=' + encodeURIComponent("name = 'rejoin-sessions.json'")
-    + '&fields=' + encodeURIComponent('nextPageToken,files(id,size)')
+    + '&q=' + encodeURIComponent(`trashed = false and name = '${indexName}'`)
+    + '&fields=' + encodeURIComponent('nextPageToken,incompleteSearch,files(id)')
     + '&orderBy=' + encodeURIComponent('modifiedTime desc');
 
   async function request(url: string) {
-    const response = await fetch(url, { headers, signal: abort.signal });
-    if (!response.ok) throw new DriveError(response.status);
-    return response;
+    const abort = new AbortController();
+    const deadline = setTimeout(() => abort.abort(), 60000);
+    try {
+      const response = await fetch(url, { headers, signal: abort.signal });
+      if (!response.ok) throw new DriveError(response.status);
+      return await response.text();
+    } finally {
+      clearTimeout(deadline);
+    }
   }
 
-  try {
+  function download(fileId: string) {
+    return request(`${filesURL}/${encodeURIComponent(fileId)}?alt=media`);
+  }
+
+  async function pull() {
     let pageToken = '';
     do {
-      const response = await request(filesURL + '?' + query + pageToken);
-      const page: { files?: { id: string; size?: string }[]; nextPageToken?: string } = await response.json();
-      const file = page.files?.[0];
+      const raw = await request(filesURL + '?' + query + pageToken);
+      const page: { files: { id: string }[]; nextPageToken?: string; incompleteSearch?: boolean } = JSON.parse(raw);
+      if (page.incompleteSearch) throw new InvalidDriveData('Incomplete Drive file listing');
+      const file = page.files[0];
       if (file) {
-        if (Number(file.size) > maximumSnapshotBytes) throw new DriveError(413);
-        const fileResponse = await request(`${filesURL}/${encodeURIComponent(file.id)}?alt=media`);
-        if (Number(fileResponse.headers.get('content-length')) > maximumSnapshotBytes) {
-          throw new DriveError(413);
+        const index = parseIndex(await download(file.id));
+        const cached = new Map(previous?.sessions.map(session => [session.id, session]));
+        if (previous && previous.exportedAt === index.exportedAt && cached.size === index.sessions.length
+            && index.sessions.every(entry => cached.get(entry.id)?.fileId === entry.fileId)) {
+          return previous;
         }
-        return await fileResponse.text();
+        const next: CachedSession[] = [];
+        const batchSize = 4;
+        for (let offset = 0; offset < index.sessions.length; offset += batchSize) {
+          const batch = index.sessions.slice(offset, offset + batchSize);
+          const results = await Promise.allSettled(batch.map(async entry => {
+            const local = cached.get(entry.id);
+            if (local?.fileId === entry.fileId) return local;
+            const session = parseSession(await download(entry.fileId), entry.id);
+            return { ...session, fileId: entry.fileId };
+          }));
+          for (const result of results) {
+            if (result.status === 'rejected') throw result.reason;
+            next.push(result.value);
+          }
+        }
+        return orderedSnapshot(index.exportedAt, next);
       }
       pageToken = page.nextPageToken ? '&pageToken=' + encodeURIComponent(page.nextPageToken) : '';
     } while (pageToken);
     return null;
-  } finally {
-    clearTimeout(deadline);
+  }
+
+  try {
+    return await pull();
+  } catch (error) {
+    // The Mac may have published a new index and cleaned up bodies during this pull.
+    if (error instanceof DriveError && error.status === 404) return pull();
+    throw error;
   }
 }

@@ -43,13 +43,13 @@ Start a new Claude Code session and let it finish a response, then open or refre
 
 ## Android session viewer
 
-Rejoin for Android reads all sessions uploaded from the Mac app, including archived sessions. It supports search, archive filters, conversation rendering, and offline reading of the last downloaded snapshot.
+Rejoin for Android reads all sessions uploaded from the Mac app, including archived sessions. It supports search, archive filters, conversation rendering, and offline reading of the conversations from the last successful sync.
 
-1. In Google's [Personal mode setup](https://console.cloud.google.com/auth/overview/personal), sign in with the account that will hold the snapshots. Create a Personal project and a **Desktop app** OAuth client. Download its JSON from **Google Auth Platform → Clients**.
+1. In Google's [Personal mode setup](https://console.cloud.google.com/auth/overview/personal), sign in with the account that will hold the conversations. Create a Personal project and a **Desktop app** OAuth client. Download its JSON from **Google Auth Platform → Clients**.
 2. [Enable Google Drive API](https://console.cloud.google.com/apis/library/drive.googleapis.com) for that project. In **Google Auth Platform → Data Access**, add `https://www.googleapis.com/auth/drive.appdata`.
 3. Build the Android APK with Expo Build. In the same Google project, create an **Android** OAuth client with package name `local.rejoin.mobile` and the SHA-1 of the certificate that signs the APK you install. If you use another signing key for a development APK, register that fingerprint separately. Android uses Google's native authorization with the registered package and certificate. Only the Mac setup uses the downloaded Desktop app OAuth JSON.
-4. On the Mac, open **Mobile Sharing**, select **Connect with OAuth JSON**, and choose the Desktop app JSON. Complete the browser prompt with the Personal mode account. Choose **Upload All Sessions**.
-5. On Android, choose **Connect Google Drive** and use the same account. Use **Refresh** to pull subsequent uploads. Once a snapshot is present, the app also checks Drive on a cold start.
+4. On the Mac, open **Mobile Sharing**, select **Connect with OAuth JSON**, and choose the Desktop app JSON. Complete the browser prompt with the Personal mode account. Choose **Sync Now** to send the first copy. Turn on **Sync automatically every 5 minutes** to send later changes while Rejoin is running and the Mac is awake.
+5. On Android, choose **Connect Google Drive** and use the same account. Tap **Sync** whenever you want to pull changes.
 
 The Personal mode project is tied to its creator's Google account. The Android EAS build configuration is in [mobile/eas.json](mobile/eas.json). To build from another Expo account, link `mobile/` to a project in that account first.
 
@@ -60,9 +60,9 @@ npm run typecheck
 npx eas-cli build --platform android --profile preview
 ```
 
-For a smaller APK for ARM64 phones, use `--profile preview-arm64`. The `preview` build includes all supported Android CPU architectures.
+The `preview` profile builds an ARM64 (`arm64-v8a`) APK for the Solana Seeker.
 
-Install APK version 0.1.6 or later to receive app updates from the `preview` channel. The app checks for updates in the background on cold launch and applies downloaded updates on the next launch. This works separately from refreshing sessions in Google Drive.
+Install APK version 0.1.6 or later to receive app updates from the `preview` channel. Per-conversation sync is available after the corresponding update has been applied. The app checks for updates in the background on cold launch and applies downloaded updates on the next launch. This works separately from manually syncing conversations in Google Drive.
 
 Publish changes to JavaScript, styles, or bundled images from `mobile/` with the installed APK's `expo.version`:
 
@@ -72,7 +72,9 @@ npx eas-cli update --channel preview --platform android --environment preview --
 
 For changes to the Android native modules, Expo SDK, or native configuration, increment `expo.version` and `android.versionCode` and build a new APK.
 
-Drive stores a single app-private snapshot of up to 16 MiB. Each upload replaces the previous snapshot, so use one Mac as the writer. The export contains titles, timestamps, archive status, messages, and tool-call counts. Sessions whose transcripts cannot be read still appear in the mobile list. Titles and message text can include private information. An upload from an empty session list clears the previous shared list. On Android, **Clear local copy** clears the device's cached conversations. Disconnecting Drive on the Mac removes the local credentials from Keychain. Existing snapshots remain available in Drive until replaced or removed.
+Drive stores one app-private file per conversation and a list of the current files. Use one Mac as the writer. The Mac publishes the new list after all referenced files have been uploaded. It then removes the old single-file export (`rejoin-sessions.json`), if present, and retries any failed cleanup during the next sync. Sync on the Mac first to populate the new format.
+
+The export contains titles, timestamps, archive status, messages, and tool-call counts. Titles and message text can include private information. Android downloads only changed conversation files and keeps a local copy for offline reading. **Clear local copy** removes that device's copy. Disconnecting Drive on the Mac turns off automatic sync and removes its credentials from Keychain. The shared files stay in Drive.
 
 ## macOS requirements
 

@@ -89,7 +89,12 @@ func query(_ path: URL, _ sql: String, row: (OpaquePointer?) -> Void) throws {
         let rc = sqlite3_prepare_v2(db, sql, -1, &stmt, nil)
         if rc == SQLITE_CANTOPEN { continue }
         guard rc == SQLITE_OK else { throw fail(String(cString: sqlite3_errmsg(db))) }
-        while sqlite3_step(stmt) == SQLITE_ROW { row(stmt) }
+        var step = sqlite3_step(stmt)
+        while step == SQLITE_ROW {
+            row(stmt)
+            step = sqlite3_step(stmt)
+        }
+        guard step == SQLITE_DONE else { throw fail(String(cString: sqlite3_errmsg(db))) }
         return
     }
     throw fail(String(localized: "Could not open \(displayPath(path.path))"))
@@ -120,13 +125,20 @@ func loadCodex() throws -> [Session] {
 }
 
 /// Claude Code: one JSONL per session in ~/.claude/projects/<dir>/. Sub-agents live in subfolders and are left out.
-func loadClaude() throws -> [Session] {
+func loadClaude(requireComplete: Bool = false) throws -> [Session] {
     let dir = home.appending(path: ".claude/projects")
     guard exists(dir) else { return [] }
     let fm = FileManager.default
     var result: [Session] = []
-    for project in try fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil) {
-        let files = (try? fm.contentsOfDirectory(at: project, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
+    for project in try fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.isDirectoryKey]) {
+        let files: [URL]
+        do {
+            guard try project.resourceValues(forKeys: [.isDirectoryKey]).isDirectory == true else { continue }
+            files = try fm.contentsOfDirectory(at: project, includingPropertiesForKeys: [.contentModificationDateKey])
+        } catch {
+            if requireComplete { throw error }
+            continue
+        }
         for file in files where file.pathExtension == "jsonl" {
             if let s = claudeSession(file) { result.append(s) }
         }
@@ -250,9 +262,10 @@ func deleteSession(_ session: Session) throws {
     }
 }
 
-func loadAll(onProgress: ((Int, Int) -> Void)? = nil) -> (sessions: [Session], errors: [String]) {
+func loadAll(requireComplete: Bool = false, onProgress: ((Int, Int) -> Void)? = nil) -> (sessions: [Session], errors: [String]) {
     let loaders: [(Tool, () throws -> [Session])] = [
-        (.codex, loadCodex), (.claude, loadClaude), (.antigravity, loadAntigravity), (.copilot, loadCopilot),
+        (.codex, loadCodex), (.claude, { try loadClaude(requireComplete: requireComplete) }),
+        (.antigravity, loadAntigravity), (.copilot, loadCopilot),
     ]
     var sessions: [Session] = [], errors: [String] = []
     onProgress?(0, loaders.count)
@@ -273,6 +286,8 @@ final class Store: ObservableObject {
     @Published private(set) var claudeUsage: UsageSnapshot?
     @Published private(set) var isRefreshingUsage = false
     @Published private(set) var changingSessions = Set<String>()
+
+    let mobileSharing = MobileSharing()
 
     private let archiveKey = "archivedSessionIDs"
     private var reloadTask: Task<Void, Never>?
@@ -296,7 +311,7 @@ final class Store: ObservableObject {
     }
 
     func sessionsForSharing(onProgress: @escaping @Sendable (Int, Int) -> Void) async throws -> [Session] {
-        let result = await Task.detached(priority: .userInitiated) { loadAll(onProgress: onProgress) }.value
+        let result = await Task.detached(priority: .userInitiated) { loadAll(requireComplete: true, onProgress: onProgress) }.value
         guard result.errors.isEmpty else {
             throw fail(result.errors.joined(separator: "\n"))
         }

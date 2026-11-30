@@ -3,7 +3,7 @@ import { createContext, useContext, useEffect, useRef, useState, type ReactNode 
 import { Alert } from 'react-native';
 
 import { DriveError, driveAccess, fetchSnapshot } from './drive';
-import { parseSnapshot, type Snapshot } from './snapshot';
+import { InvalidDriveData, parseSnapshot, type Snapshot } from './snapshot';
 import { strings as t } from './strings';
 
 interface SessionStore {
@@ -28,39 +28,35 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState('');
   const operation = useRef(true);
 
-  async function sync(interactive: boolean) {
+  async function sync() {
     if (!driveAccess.authorize) return;
-    const token = await driveAccess.authorize(interactive);
-    if (!token) {
-      if (!interactive) setStatus(t.reconnect);
-      return;
-    }
-    const raw = await fetchSnapshot(token);
-    if (raw === null) {
+    const token = await driveAccess.authorize(true);
+    if (!token) return;
+
+    const next = await fetchSnapshot(token, snapshot);
+    if (next === null) {
       setStatus(t.missing);
       return;
     }
-    let next: Snapshot;
-    try {
-      next = parseSnapshot(raw);
-    } catch {
-      setStatus(t.invalid);
+    if (next === snapshot) {
+      setStatus(t.upToDate);
       return;
     }
     try {
-      await driveAccess.saveSnapshot(raw);
+      await driveAccess.saveSnapshot(JSON.stringify(next));
     } catch {
       setStatus(t.localError);
       return;
     }
     setSnapshot(next);
+    setStatus(t.synced);
   }
 
   function showSyncError(error: unknown) {
+    if (error instanceof InvalidDriveData) { setStatus(t.invalid); return; }
     if (error instanceof DriveError) {
       if (error.status === 401) { setStatus(t.reconnect); return; }
       if (error.status === 403) { setStatus(t.accessDenied); return; }
-      if (error.status === 413) { setStatus(t.oversized); return; }
     }
     if (error instanceof Error && 'code' in error && error.code === 'AUTH_FAILED') {
       setStatus(t.accessDenied);
@@ -74,7 +70,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     operation.current = true;
     setBusy(true);
     setStatus('');
-    void sync(true).catch(showSyncError).finally(finish);
+    void sync().catch(showSyncError).finally(finish);
   }
 
   function finish() {
@@ -92,7 +88,6 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         setStatus(t.localError);
         return;
       }
-      await sync(false).catch(showSyncError);
     }
     void load().finally(finish);
   }, []);

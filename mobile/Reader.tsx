@@ -1,6 +1,6 @@
 import { memo, useDeferredValue, useState, type ReactNode } from 'react';
 import {
-  ActivityIndicator, FlatList, Modal, Pressable,
+  ActivityIndicator, FlatList, Pressable,
   StyleSheet, Text, TextInput, View, useColorScheme, type TextStyle,
 } from 'react-native';
 import { Renderer, useMarkdown } from 'react-native-marked';
@@ -30,7 +30,7 @@ type Palette = typeof colors.light;
 
 const exportDateFormat = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 
-function HeaderIcon({ name, color }: { name: 'search' | 'refresh' | 'more'; color: string }) {
+function HeaderIcon({ name, color }: { name: 'search' | 'refresh' | 'settings'; color: string }) {
   return (
     <Svg width={20} height={20} viewBox="0 0 24 24" aria-hidden>
       {name === 'search' && <>
@@ -39,10 +39,10 @@ function HeaderIcon({ name, color }: { name: 'search' | 'refresh' | 'more'; colo
       </>}
       {name === 'refresh' && <Path d="M20 4v5h-5m4.8 0a8 8 0 1 0 0 6" fill="none"
         stroke={color} strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" />}
-      {name === 'more' && <>
-        <Circle cx={5} cy={12} r={1.6} fill={color} />
-        <Circle cx={12} cy={12} r={1.6} fill={color} />
-        <Circle cx={19} cy={12} r={1.6} fill={color} />
+      {name === 'settings' && <>
+        <Circle cx={12} cy={12} r={3} fill="none" stroke={color} strokeWidth={1.8} />
+        <Path d="M9 3h6l.5 2.5 2 .9 2.2-.8 2.2 3.8-1.8 1.7v2l1.8 1.7-2.2 3.8-2.2-.8-2 .9-.5 2.5H9l-.5-2.5-2-.9-2.2.8-2.2-3.8L4 13.1v-2L2.1 9.4l2.2-3.8 2.2.8 2-.9z"
+          fill="none" stroke={color} strokeWidth={1.6} strokeLinejoin="round" />
       </>}
     </Svg>
   );
@@ -69,7 +69,7 @@ const ConversationText = memo(function ConversationText({ text, dark }: { text: 
   return <>{elements}</>;
 });
 
-function Action({ label, onPress, disabled, primary, palette }: {
+export function Action({ label, onPress, disabled, primary, palette }: {
   label: string;
   onPress: () => void;
   disabled?: boolean;
@@ -165,11 +165,10 @@ export function ConversationScreen() {
 
 export function Reader({ tool }: { tool: Session['tool'] }) {
   const { palette } = useReaderTheme();
-  const { snapshot, busy, status, refresh, clearLocalCopy } = useSessions();
+  const { snapshot, busy, status, refresh } = useSessions();
   const router = useRouter();
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<Filter>('all');
-  const [showActions, setShowActions] = useState(false);
   const search = useDeferredValue(query.trim().normalize('NFKC').toLocaleLowerCase());
   const canSync = !!driveAccess.authorize;
   const exportLabel = snapshot ? t.updated(exportDateFormat.format(new Date(snapshot.exportedAt))) : '';
@@ -191,20 +190,20 @@ export function Reader({ tool }: { tool: Session['tool'] }) {
       <View style={styles.header}>
         <View style={styles.headerTitle}>
           <Text accessibilityRole="header" style={[styles.largeTitle, { color: palette.ink }]}>{toolTitles[tool]}</Text>
-          {snapshot ? (
-            <View style={styles.headerActions}>
+          <View style={styles.headerActions}>
+            {snapshot ? (
               <Pressable accessibilityRole="button" accessibilityLabel={t.refresh} accessibilityState={{ busy }}
                 disabled={busy || !canSync} onPress={refresh} style={({ pressed }) => [styles.iconButton,
                   { backgroundColor: palette.surface, borderColor: palette.border }, (pressed || !canSync) && styles.dim]}>
                 {busy ? <ActivityIndicator color={palette.accent} /> : <HeaderIcon name="refresh" color={palette.ink} />}
               </Pressable>
-              <Pressable accessibilityRole="button" accessibilityLabel={t.more} aria-expanded={showActions}
-                onPress={() => setShowActions(true)} style={({ pressed }) => [styles.iconButton,
-                  { backgroundColor: palette.surface, borderColor: palette.border }, pressed && styles.dim]}>
-                <HeaderIcon name="more" color={palette.ink} />
-              </Pressable>
-            </View>
-          ) : busy && <ActivityIndicator color={palette.accent} />}
+            ) : busy && <ActivityIndicator color={palette.accent} />}
+            <Pressable accessibilityRole="button" accessibilityLabel={t.settings}
+              onPress={() => router.push('/settings')} style={({ pressed }) => [styles.iconButton,
+                { backgroundColor: palette.surface, borderColor: palette.border }, pressed && styles.dim]}>
+              <HeaderIcon name="settings" color={palette.ink} />
+            </Pressable>
+          </View>
         </View>
         {subtitle ? <Text accessibilityLiveRegion="polite" style={[styles.meta, { color: status ? palette.ink : palette.muted }]}>{subtitle}</Text> : null}
         {!snapshot && !busy && <View style={styles.connect}>
@@ -255,18 +254,6 @@ export function Reader({ tool }: { tool: Session['tool'] }) {
           />
         </>
       ) : !busy && <Text style={[styles.empty, styles.list, { color: palette.muted, paddingTop: 8 }]}>{t.noSnapshot}</Text>}
-      <Modal transparent visible={showActions} onRequestClose={() => setShowActions(false)} animationType="fade" statusBarTranslucent navigationBarTranslucent>
-        <View style={styles.menuOverlay}>
-          <Pressable style={StyleSheet.absoluteFill} accessible={false} onPress={() => setShowActions(false)} />
-          <SafeAreaView pointerEvents="box-none" edges={['top', 'left', 'right']} style={styles.menuPosition}>
-            <Pressable accessibilityRole="button" disabled={busy || !canSync}
-              onPress={() => { setShowActions(false); clearLocalCopy(); }}
-              style={[styles.menuItem, { backgroundColor: palette.surface, borderColor: palette.border }]}>
-              <Text style={[styles.actionText, { color: busy || !canSync ? palette.muted : palette.ink }]}>{t.clear}</Text>
-            </Pressable>
-          </SafeAreaView>
-        </View>
-      </Modal>
     </SafeAreaView>
   );
 }
@@ -277,7 +264,7 @@ const styles = StyleSheet.create({
   headerTitle: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, minHeight: 44 },
   largeTitle: { fontSize: 32, lineHeight: 40, fontWeight: '700', letterSpacing: -0.7, flexShrink: 1 },
   title: { fontSize: 23, lineHeight: 30, fontWeight: '700' },
-  headerActions: { flexDirection: 'row', gap: 8 },
+  headerActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   iconButton: { width: 44, height: 44, borderWidth: StyleSheet.hairlineWidth, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
   connect: { alignItems: 'flex-start', marginTop: 12 },
   action: { paddingHorizontal: 12, minHeight: 44, justifyContent: 'center', borderRadius: 9, borderWidth: StyleSheet.hairlineWidth },
@@ -290,9 +277,6 @@ const styles = StyleSheet.create({
   filter: { flex: 1, minHeight: 44, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 3, paddingVertical: 4,
     borderWidth: StyleSheet.hairlineWidth, borderColor: 'transparent', borderRadius: 10 },
   filterText: { fontSize: 13, fontWeight: '600', textAlign: 'center' },
-  menuOverlay: { flex: 1, backgroundColor: '#00000018' },
-  menuPosition: { alignItems: 'flex-end', paddingHorizontal: 18, paddingTop: 66 },
-  menuItem: { minHeight: 48, justifyContent: 'center', paddingHorizontal: 16, borderWidth: StyleSheet.hairlineWidth, borderRadius: 13 },
   list: { paddingHorizontal: 18, paddingBottom: 20, gap: 8 },
   row: { padding: 13, borderRadius: 9, borderWidth: StyleSheet.hairlineWidth, gap: 5 },
   rowTitle: { fontSize: 16, lineHeight: 22, fontWeight: '600' },

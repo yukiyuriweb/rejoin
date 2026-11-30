@@ -1,154 +1,185 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-struct MobileSharingView: View {
-    private enum UploadProgress {
-        case starting, listing(Int, Int), reading(Int, Int), encoding, preparingDrive, sending(Double)
+@MainActor
+final class MobileSharing: ObservableObject {
+    enum Progress {
+        case finding(Int, Int), syncing(Int, Int)
 
         var fraction: Double? {
             switch self {
-            case let .listing(done, total), let .reading(done, total):
+            case let .finding(done, total), let .syncing(done, total):
                 total > 0 ? Double(done) / Double(total) : nil
-            case let .sending(fraction) where fraction < 1: fraction
-            default: nil
             }
         }
 
         var label: LocalizedStringKey {
             switch self {
-            case .starting: "Preparing sessions for upload…"
-            case let .listing(done, total): "Finding sessions… \(done) of \(total) tools"
-            case let .reading(done, total): "Reading conversations… \(done) of \(total) sessions"
-            case .encoding: "Creating the snapshot…"
-            case .preparingDrive: "Preparing Google Drive upload…"
-            case let .sending(fraction) where fraction < 1: "Uploading to Google Drive… \(Int(fraction * 100))%"
-            case .sending: "Waiting for Google Drive…"
+            case let .finding(done, total): "Finding sessions… \(done) of \(total) tools"
+            case let .syncing(done, total): "Syncing sessions… \(done) of \(total)"
             }
         }
     }
 
-    @EnvironmentObject private var store: Store
-    @Environment(\.dismiss) private var dismiss
-    @State private var connected = false
-    @State private var busy = false
-    @State private var choosingClient = false
-    @State private var message: String?
-    @State private var uploadProgress: UploadProgress?
+    @Published private(set) var connected = false
+    @Published private(set) var busy = false
+    @Published private(set) var message: String?
+    @Published private(set) var progress: Progress?
+    @Published var automaticallySyncs = UserDefaults.standard.bool(forKey: "automaticallySyncsToDrive") {
+        didSet { UserDefaults.standard.set(automaticallySyncs, forKey: "automaticallySyncsToDrive") }
+    }
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Mobile Sharing")
-                .font(.title2.bold())
-                .accessibilityAddTraits(.isHeader)
-            Text("Upload all sessions, including archived conversations, to your private Google Drive. Each upload replaces the previous snapshot.")
-                .foregroundStyle(.secondary)
-            HStack {
-                Label(connected ? "Google Drive Connected" : "Google Drive Disconnected",
-                      systemImage: connected ? "checkmark.circle" : "icloud.slash")
-                Spacer()
-                if connected {
-                    Button("Disconnect") {
-                        perform {
-                            try await DriveSharing.shared.disconnect()
-                            connected = false
-                        }
-                    }
-                }
-                Button(connected ? "Reconnect…" : "Connect with OAuth JSON…") { choosingClient = true }
-            }
-            .disabled(busy)
+    func loadConnection() async {
+        guard !busy else { return }
+        do { connected = try await DriveSharing.shared.isConnected() }
+        catch { message = error.localizedDescription }
+    }
 
-            if let uploadProgress {
-                ProgressView(value: uploadProgress.fraction) {
-                    Text(uploadProgress.label)
-                }
-                .progressViewStyle(.linear)
-            } else if let message {
-                Text(message)
-                    .foregroundStyle(.secondary)
-                    .textSelection(.enabled)
-                    .accessibilityAddTraits(.updatesFrequently)
-            }
-            HStack {
-                if busy, uploadProgress == nil { ProgressView().controlSize(.small) }
-                Text("All sessions: \(store.sessions.count)").foregroundStyle(.secondary)
-                Spacer()
-                Button("Done") { dismiss() }.keyboardShortcut(.cancelAction).disabled(busy)
-                Button("Upload All Sessions") { upload() }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(busy || !connected)
-            }
-        }
-        .padding(20)
-        .frame(width: 520)
-        .background(SharingFocusAnchor().frame(width: 0, height: 0))
-        .interactiveDismissDisabled(busy)
-        .task {
-            do { connected = try await DriveSharing.shared.isConnected() }
-            catch { message = error.localizedDescription }
-        }
-        .fileImporter(isPresented: $choosingClient, allowedContentTypes: [.json]) { result in
-            perform {
-                let url = try result.get()
-                let scoped = url.startAccessingSecurityScopedResource()
-                let client: DriveDesktopClient
-                do {
-                    defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-                    client = try DriveDesktopClient.read(url)
-                }
-                message = String(localized: "Complete Google authorization in your browser.")
-                try await DriveSharing.shared.connect(client)
-                connected = true
-                message = String(localized: "Google Drive connected.")
-            }
+    func startPeriodicSync(store: Store) async {
+        await loadConnection()
+        while !Task.isCancelled {
+            do { try await Task.sleep(for: .seconds(300)) }
+            catch { return }
+            if automaticallySyncs { sync(store: store, manual: false) }
         }
     }
 
-    private func upload() {
-        perform {
-            uploadProgress = .starting
-            let (updates, continuation) = AsyncStream<UploadProgress>.makeStream(bufferingPolicy: .bufferingNewest(1))
-            let progressTask = Task { @MainActor in
+    func connect(_ url: URL) {
+        perform { [self] in
+            let scoped = url.startAccessingSecurityScopedResource()
+            let client: DriveDesktopClient
+            do {
+                defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+                client = try DriveDesktopClient.read(url)
+            }
+            message = String(localized: "Complete Google authorization in your browser.")
+            try await DriveSharing.shared.connect(client)
+            connected = true
+            message = String(localized: "Google Drive connected.")
+        }
+    }
+
+    func disconnect() {
+        perform { [self] in
+            try await DriveSharing.shared.disconnect()
+            connected = false
+            automaticallySyncs = false
+            message = nil
+        }
+    }
+
+    func report(_ error: any Error) {
+        message = error.localizedDescription
+    }
+
+    func sync(store: Store, manual: Bool) {
+        guard connected else { return }
+        perform { [self] in
+            let (updates, continuation) = AsyncStream<Progress>.makeStream(bufferingPolicy: .bufferingNewest(1))
+            let progressTask = Task {
                 for await progress in updates {
                     guard !Task.isCancelled else { return }
-                    uploadProgress = progress
+                    self.progress = progress
                 }
             }
             defer {
                 progressTask.cancel()
                 continuation.finish()
-                uploadProgress = nil
+                progress = nil
             }
             let sessions = try await store.sessionsForSharing { done, total in
-                continuation.yield(.listing(done, total))
+                continuation.yield(.finding(done, total))
             }
-            let snapshot = try await Task.detached(priority: .userInitiated) {
-                try MobileSnapshot.encode(sessions) { done, total in
-                    continuation.yield(.reading(done, total))
-                } beforeEncoding: {
-                    continuation.yield(.encoding)
-                }
-            }.value
-            continuation.yield(.preparingDrive)
-            try await DriveSharing.shared.upload(snapshot.data) { fraction in
-                continuation.yield(.sending(fraction))
-            }
-            if snapshot.unavailableCount > 0 {
-                message = String(localized: "Uploaded \(sessions.count) sessions. \(snapshot.unavailableCount) have no available transcript.")
+            guard let result = try await DriveSharing.shared.sync(sessions, manual: manual, onProgress: { done, total in
+                continuation.yield(.syncing(done, total))
+            }) else { return }
+
+            let summary: String
+            if result.unavailable > 0 {
+                summary = String(localized: "Sent \(result.uploaded) conversations. \(result.unavailable) have no available transcript.")
+            } else if result.deferred > 0 {
+                summary = String(localized: "Sent \(result.uploaded) conversations.")
             } else {
-                message = String(localized: "Uploaded \(sessions.count) sessions.")
+                summary = String(localized: "Drive is up to date. Sent \(result.uploaded) conversations.")
             }
+            var lines = [summary]
+            if result.deferred > 0 {
+                lines.append(String(localized: "Kept the previous text for \(result.deferred) conversations. Rejoin will retry on the next sync."))
+            }
+            if result.cleanupPending {
+                lines.append(String(localized: "Old Drive files could not be deleted. Rejoin will retry on the next sync."))
+            }
+            message = lines.joined(separator: "\n")
         }
     }
 
     private func perform(_ action: @escaping @MainActor () async throws -> Void) {
         guard !busy else { return }
         busy = true
-        message = nil
         Task {
             defer { busy = false }
             do { try await action() }
-            catch { message = error.localizedDescription }
+            catch { report(error) }
+        }
+    }
+}
+
+struct MobileSharingView: View {
+    @EnvironmentObject private var store: Store
+    @Environment(\.dismiss) private var dismiss
+    @ObservedObject var sharing: MobileSharing
+    @State private var choosingClient = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Mobile Sharing")
+                .font(.title2.bold())
+                .accessibilityAddTraits(.isHeader)
+            Text("Send new and changed conversations, including archived ones, to your private Google Drive.")
+                .foregroundStyle(.secondary)
+            HStack {
+                Label(sharing.connected ? "Google Drive Connected" : "Google Drive Disconnected",
+                      systemImage: sharing.connected ? "checkmark.circle" : "icloud.slash")
+                Spacer()
+                if sharing.connected {
+                    Button("Disconnect") { sharing.disconnect() }
+                }
+                Button(sharing.connected ? "Reconnect…" : "Connect with OAuth JSON…") { choosingClient = true }
+            }
+            .disabled(sharing.busy)
+
+            Toggle("Sync automatically every 5 minutes", isOn: $sharing.automaticallySyncs)
+                .disabled(!sharing.connected || sharing.busy)
+
+            if let progress = sharing.progress {
+                ProgressView(value: progress.fraction) {
+                    Text(progress.label)
+                }
+                .progressViewStyle(.linear)
+            } else if let message = sharing.message {
+                Text(message)
+                    .foregroundStyle(.secondary)
+                    .textSelection(.enabled)
+                    .accessibilityAddTraits(.updatesFrequently)
+            }
+            HStack {
+                if sharing.busy, sharing.progress == nil { ProgressView().controlSize(.small) }
+                Text("All sessions: \(store.sessions.count)").foregroundStyle(.secondary)
+                Spacer()
+                Button("Done") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Sync Now") { sharing.sync(store: store, manual: true) }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(sharing.busy || !sharing.connected)
+            }
+        }
+        .padding(20)
+        .frame(width: 520)
+        .background(SharingFocusAnchor().frame(width: 0, height: 0))
+        .fileImporter(isPresented: $choosingClient, allowedContentTypes: [.json]) { result in
+            switch result {
+            case let .success(url): sharing.connect(url)
+            case let .failure(error): sharing.report(error)
+            }
         }
     }
 }

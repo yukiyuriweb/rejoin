@@ -267,7 +267,7 @@ struct ContentView: View {
             }
         }
         .sheet(isPresented: $showingMobileSharing) {
-            MobileSharingView()
+            MobileSharingView(sharing: store.mobileSharing)
         }
         .confirmationDialog(deleteTitle, isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }),
                             presenting: pendingDelete) { s in
