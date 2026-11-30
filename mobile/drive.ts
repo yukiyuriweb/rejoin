@@ -12,7 +12,7 @@ export class DriveError extends Error {
 
 export type SnapshotProgress =
   | { phase: 'checking' }
-  | { phase: 'downloading'; total: number; completed: number; session?: CachedSession };
+  | { phase: 'downloading'; total: number; completed: number; exportedAt: string; session?: CachedSession };
 
 export async function fetchSnapshot(
   accessToken: string,
@@ -41,6 +41,8 @@ export async function fetchSnapshot(
     return request(`${filesURL}/${encodeURIComponent(fileId)}?alt=media`);
   }
 
+  const cached = new Map(previous?.sessions.map(session => [session.id, session]));
+
   async function pull() {
     onProgress?.({ phase: 'checking' });
     let pageToken = '';
@@ -51,15 +53,15 @@ export async function fetchSnapshot(
       const file = page.files[0];
       if (file) {
         const index = parseIndex(await download(file.id));
-        const cached = new Map(previous?.sessions.map(session => [session.id, session]));
-        if (previous && previous.exportedAt === index.exportedAt && cached.size === index.sessions.length
+        if (previous && !previous.partial && previous.exportedAt === index.exportedAt && cached.size === index.sessions.length
+            && previous.sessions.every(session => cached.get(session.id) === session)
             && index.sessions.every(entry => cached.get(entry.id)?.fileId === entry.fileId)) {
           return previous;
         }
         const pending = index.sessions.filter(entry => cached.get(entry.id)?.fileId !== entry.fileId);
         const total = pending.length;
         let completed = 0;
-        if (total > 0) onProgress?.({ phase: 'downloading', total, completed });
+        if (total > 0) onProgress?.({ phase: 'downloading', total, completed, exportedAt: index.exportedAt });
         const batchSize = 4;
         for (let offset = 0; offset < total; offset += batchSize) {
           const batch = pending.slice(offset, offset + batchSize);
@@ -67,7 +69,7 @@ export async function fetchSnapshot(
             const body = parseSession(await download(entry.fileId), entry.id);
             const session = { ...body, fileId: entry.fileId };
             cached.set(entry.id, session);
-            onProgress?.({ phase: 'downloading', total, completed: ++completed, session });
+            onProgress?.({ phase: 'downloading', total, completed: ++completed, exportedAt: index.exportedAt, session });
           }));
           for (const result of results) {
             if (result.status === 'rejected') throw result.reason;

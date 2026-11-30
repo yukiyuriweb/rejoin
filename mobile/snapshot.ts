@@ -27,7 +27,7 @@ export type Session = {
 };
 
 export type CachedSession = Session & { fileId: string };
-export type Snapshot = { version: 2; exportedAt: string; sessions: CachedSession[] };
+export type Snapshot = { version: 2; exportedAt: string; sessions: CachedSession[]; partial?: true };
 export type DriveIndex = { exportedAt: string; sessions: { id: string; fileId: string }[] };
 
 export class InvalidDriveData extends Error {}
@@ -98,18 +98,20 @@ export function parseSnapshot(raw: string): Snapshot | null {
   const value = parseJSON(raw);
   if (isObject(value) && value.version === 1) return null;
   if (!isObject(value) || value.version !== 2 || !isDate(value.exportedAt)
+      || (value.partial !== undefined && value.partial !== true)
       || !Array.isArray(value.sessions) || !value.sessions.every(
         (entry): entry is CachedSession => isSession(entry) && validIndexEntry(entry),
       ) || !hasUniqueEntries(value.sessions)) {
     throw new InvalidDriveData('Invalid local cache');
   }
-  return orderedSnapshot(value.exportedAt, value.sessions);
+  return orderedSnapshot(value.exportedAt, value.sessions, value.partial);
 }
 
-export function orderedSnapshot(exportedAt: string, sessions: CachedSession[]): Snapshot {
+export function orderedSnapshot(exportedAt: string, sessions: CachedSession[], partial?: true): Snapshot {
   return {
     version: 2,
     exportedAt,
+    ...(partial ? { partial } : {}),
     sessions: sessions.sort((a, b) => Date.parse(b.updated) - Date.parse(a.updated)),
   };
 }
