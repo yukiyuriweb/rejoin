@@ -1,4 +1,4 @@
-import { memo, useDeferredValue, useState, type ReactNode } from 'react';
+import { memo, useDeferredValue, useRef, useState, type ReactNode, type Ref } from 'react';
 import {
   ActivityIndicator, FlatList, Pressable,
   StyleSheet, Text, TextInput, View, useColorScheme, type TextStyle,
@@ -105,16 +105,22 @@ function MessageCard({ message, palette, dark }: { message: Message; palette: Pa
   );
 }
 
-function Transcript({ session, palette, dark }: {
+function Transcript({ session, palette, dark, listRef, onContentSizeChange, onScrollBeginDrag }: {
   session: Session;
   palette: Palette;
   dark: boolean;
+  listRef: Ref<FlatList<Message>>;
+  onContentSizeChange(): void;
+  onScrollBeginDrag(): void;
 }) {
   return (
     <FlatList
+      ref={listRef}
       data={session.messages}
       keyExtractor={(_, index) => String(index)}
       contentContainerStyle={styles.transcript}
+      onContentSizeChange={onContentSizeChange}
+      onScrollBeginDrag={onScrollBeginDrag}
       ListHeaderComponent={
         <View style={styles.transcriptHeader}>
           <Text accessibilityRole="header" selectable style={[styles.title, { color: palette.ink }]}>
@@ -144,6 +150,12 @@ export function ConversationScreen() {
   const { dark, palette } = useReaderTheme();
   const router = useRouter();
   const session = snapshot?.sessions.find(item => item.id === id);
+  const transcript = useRef<FlatList<Message>>(null);
+  const followEnd = useRef(false);
+
+  function scrollToEnd() {
+    transcript.current?.getNativeScrollRef()?.scrollToEnd({ animated: false });
+  }
 
   function goBack() {
     if (router.canGoBack()) router.back();
@@ -154,8 +166,19 @@ export function ConversationScreen() {
     <SafeAreaView style={[styles.screen, { backgroundColor: palette.background }]}>
       <View style={[styles.bar, { borderColor: palette.border }]}>
         <Action label={t.back} onPress={goBack} palette={palette} />
+        {!!session?.messages.length && (
+          <Action label={t.jumpToEnd} onPress={() => {
+            followEnd.current = true;
+            scrollToEnd();
+          }} palette={palette} />
+        )}
       </View>
-      {session && <Transcript session={session} palette={palette} dark={dark} />}
+      {session && <Transcript session={session} palette={palette} dark={dark} listRef={transcript}
+        onContentSizeChange={() => {
+          // The virtualized list can resize as it measures the last messages.
+          if (followEnd.current) scrollToEnd();
+        }}
+        onScrollBeginDrag={() => { followEnd.current = false; }} />}
       {!session && (busy ? <ActivityIndicator color={palette.accent} /> : (
         <Text style={[styles.empty, styles.list, { color: palette.muted }]}>{t.sessionMissing}</Text>
       ))}
@@ -293,7 +316,8 @@ const styles = StyleSheet.create({
   rowTitle: { fontSize: 16, lineHeight: 22, fontWeight: '600' },
   meta: { fontSize: 13, lineHeight: 19 },
   empty: { paddingVertical: 18, fontSize: 16, lineHeight: 23 },
-  bar: { paddingHorizontal: 18, paddingVertical: 8, borderBottomWidth: StyleSheet.hairlineWidth, alignItems: 'flex-start' },
+  bar: { paddingHorizontal: 18, paddingVertical: 8, borderBottomWidth: StyleSheet.hairlineWidth,
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
   transcript: { padding: 16, gap: 10 },
   transcriptHeader: { gap: 6, paddingBottom: 7 },
   message: { padding: 13, borderRadius: 10, gap: 6 },
