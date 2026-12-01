@@ -149,9 +149,67 @@ func copilotTranscript(_ id: String) throws -> [Message] {
     return b.messages
 }
 
-/// Antigravity's own records are undocumented protobuf, so this reads the text it keeps for search:
-/// each chunk holds the user and agent text with [step, byte offset] pairs marking where each step starts
+/// Fields of one protobuf message, as (field number, payload) pairs; only length-delimited fields carry a payload
+func protobufFields(_ bytes: ArraySlice<UInt8>) -> [(field: Int, bytes: ArraySlice<UInt8>)] {
+    var fields: [(field: Int, bytes: ArraySlice<UInt8>)] = []
+    var i = bytes.startIndex
+    func varint() -> Int? {
+        var value = 0, shift = 0
+        while i < bytes.endIndex, shift < 64 {
+            let byte = bytes[i]
+            i += 1
+            value |= Int(byte & 0x7f) << shift
+            if byte < 0x80 { return value }
+            shift += 7
+        }
+        return nil
+    }
+    while i < bytes.endIndex, let key = varint() {
+        switch key & 7 {
+        case 0: guard varint() != nil else { return fields }
+        case 1: i += 8
+        case 5: i += 4
+        case 2:
+            guard let n = varint(), n >= 0, n <= bytes.endIndex - i else { return fields }
+            fields.append((key >> 3, bytes[i..<i + n]))
+            i += n
+        default: return fields
+        }
+    }
+    return fields
+}
+
+/// Antigravity keeps each conversation's steps as undocumented protobuf in conversations/<id>.db.
+/// A user input step (14) holds the text in field 19.2; an agent step (15) holds its reply in 20.1 and each tool call in 20.7
 func antigravityTranscript(_ id: String) throws -> [Message] {
+    let file = home.appending(path: ".gemini/antigravity-cli/conversations/\(id).db")
+    guard exists(file) else { return try antigravitySearchText(id) }
+    var b = TranscriptBuilder()
+    try query(file, "SELECT step_type, step_payload FROM steps ORDER BY idx") { stmt in
+        let count = Int(sqlite3_column_bytes(stmt, 1))
+        guard count > 0, let blob = sqlite3_column_blob(stmt, 1) else { return }
+        let payload = ArraySlice(UnsafeBufferPointer(start: blob.assumingMemoryBound(to: UInt8.self), count: count))
+        func string(_ bytes: ArraySlice<UInt8>) -> String { String(decoding: bytes, as: UTF8.self) }
+        switch sqlite3_column_int(stmt, 0) {
+        case 14:
+            for step in protobufFields(payload) where step.field == 19 {
+                for f in protobufFields(step.bytes) where f.field == 2 { b.say(.user, string(f.bytes)) }
+            }
+        case 15:
+            for step in protobufFields(payload) where step.field == 20 {
+                for f in protobufFields(step.bytes) {
+                    if f.field == 1 { b.say(.assistant, string(f.bytes)) } else if f.field == 7 { b.tool() }
+                }
+            }
+        default: break
+        }
+    }
+    return b.messages
+}
+
+/// For a conversation with no steps file, the text Antigravity keeps for search, which it indexes only some time later:
+/// each chunk holds the user and agent text with [step, byte offset] pairs marking where each step starts
+func antigravitySearchText(_ id: String) throws -> [Message] {
     var steps: [(step: Int, role: Role, text: String)] = []
     func split(_ body: String, _ offsets: String, _ role: Role) {
         let bytes = Array(body.utf8)
