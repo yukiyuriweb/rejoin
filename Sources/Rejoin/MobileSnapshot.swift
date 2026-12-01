@@ -59,8 +59,13 @@ struct MobileSession: Encodable {
         }
     }
 
+    /// Bump when loadTranscript reads a conversation differently, so the next Drive sync uploads it again
+    /// even though the conversation itself has not changed
+    static let readerVersion = 2
+
     static func source(for session: Session) throws -> String {
         struct Source: Encodable {
+            let reader: Int
             let title: String
             let updated: Date
             let archived: Bool
@@ -80,7 +85,7 @@ struct MobileSession: Encodable {
                 forKeys: [.fileSizeKey, .contentModificationDateKey]
             )
         }
-        let source = Source(title: session.title, updated: session.updated, archived: session.isArchived,
+        let source = Source(reader: readerVersion, title: session.title, updated: session.updated, archived: session.isArchived,
                             path: path, modified: attributes?.contentModificationDate, size: attributes?.fileSize)
         let encoder = JSONEncoder()
         encoder.outputFormatting = .sortedKeys
