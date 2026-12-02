@@ -6,9 +6,15 @@ struct UsageWindow: Codable, Sendable {
     let resetsAt: Date?
 
     init?(usedPercent: Double?, resetEpoch: Double?) {
-        guard let usedPercent, (0...100).contains(usedPercent) else { return nil }
+        guard let usedPercent, usedPercent.isFinite, (0...100).contains(usedPercent) else { return nil }
         remainingPercent = 100 - usedPercent
         resetsAt = resetEpoch.flatMap { $0.isFinite && $0 > 0 ? Date(timeIntervalSince1970: $0) : nil }
+    }
+
+    init?(remainingFraction: Double?, resetsAt: Date?) {
+        guard let remainingFraction, remainingFraction.isFinite, (0...1).contains(remainingFraction) else { return nil }
+        remainingPercent = remainingFraction * 100
+        self.resetsAt = resetsAt.flatMap { $0.timeIntervalSince1970 > 0 ? $0 : nil }
     }
 
     func isCurrent(at date: Date) -> Bool {
@@ -62,72 +68,98 @@ enum ClaudeUsage {
     }
 }
 
-enum CodexUsage {
+enum GeminiUsage {
     private struct Response: Decodable {
-        struct Result: Decodable {
-            struct Limits: Decodable {
-                struct Window: Decodable {
-                    let usedPercent: Double?
-                    let windowDurationMins: Int?
-                    let resetsAt: Double?
+        struct Command: Decodable {
+            struct Payload: Decodable {
+                struct Group: Decodable {
+                    struct Bucket: Decodable {
+                        let id: String?
+                        let window: String?
+                        let remaining_fraction: Double?
+                        let reset_time: String?
 
-                    var usage: UsageWindow? { UsageWindow(usedPercent: usedPercent, resetEpoch: resetsAt) }
+                        var usage: UsageWindow? {
+                            UsageWindow(remainingFraction: remaining_fraction, resetsAt: parseResetTime(reset_time))
+                        }
+                    }
+
+                    let name: String?
+                    let buckets: [Bucket]?
+
+                    var isGemini: Bool {
+                        if buckets?.contains(where: { $0.id?.hasPrefix("gemini-") == true }) == true {
+                            return true
+                        }
+                        return name?.localizedCaseInsensitiveContains("gemini") == true
+                    }
+
+                    func usage(window target: String, id targetID: String) -> UsageWindow? {
+                        buckets?.first { $0.window == target || $0.id == targetID }?.usage
+                    }
                 }
 
-                let primary: Window?
-                let secondary: Window?
-
-                func usage(minutes: Int) -> UsageWindow? {
-                    [primary, secondary].compactMap { $0 }.first { $0.windowDurationMins == minutes }?.usage
-                }
+                let groups: [Group]?
             }
 
-            let rateLimits: Limits?
-            let rateLimitsByLimitId: [String: Limits]?
-
-            var snapshot: UsageSnapshot? {
-                guard let limits = rateLimitsByLimitId?["codex"] ?? rateLimits else { return nil }
-                return UsageSnapshot(fiveHour: limits.usage(minutes: 300), weekly: limits.usage(minutes: 10_080))
-            }
+            let data: Payload?
         }
 
-        let id: Int?
-        let result: Result?
+        let status: String?
+        let command: Command?
+
+        var snapshot: UsageSnapshot? {
+            if let status, status != "SUCCESS" { return nil }
+            guard let group = command?.data?.groups?.first(where: \.isGemini) else { return nil }
+            return UsageSnapshot(
+                fiveHour: group.usage(window: "5h", id: "gemini-5h"),
+                weekly: group.usage(window: "weekly", id: "gemini-weekly")
+            )
+        }
     }
 
-    static func load(timeout: TimeInterval = 12) -> UsageSnapshot? {
-        let process = codexProcess(["app-server", "--listen", "stdio://"])
-        let input = Pipe(), output = Pipe()
-        process.standardInput = input
+    static func parse(_ data: Data) -> UsageSnapshot? {
+        let decoder = JSONDecoder()
+        if let snapshot = try? decoder.decode(Response.self, from: data).snapshot {
+            return snapshot
+        }
+        for line in data.split(separator: UInt8(ascii: "\n")).reversed() where !line.isEmpty {
+            if let snapshot = try? decoder.decode(Response.self, from: Data(line)).snapshot {
+                return snapshot
+            }
+        }
+        return nil
+    }
+
+    static func load(timeout: TimeInterval = 15) -> UsageSnapshot? {
+        let process = agyProcess(["usage", "--json"])
+        let output = Pipe()
+        process.standardInput = FileHandle.nullDevice
         process.standardOutput = output
         process.standardError = FileHandle.nullDevice
-        let writer = input.fileHandleForWriting
         let reader = output.fileHandleForReading
-        guard fcntl(writer.fileDescriptor, F_SETNOSIGPIPE, 1) != -1 else { return nil }
 
         do {
             try process.run()
             defer {
-                try? writer.close()
                 try? reader.close()
                 if process.isRunning { process.terminate() }
             }
-            return try readLimits(writer: writer, reader: reader, timeout: timeout)
+            let deadline = ProcessInfo.processInfo.systemUptime + timeout
+            guard let data = readOutput(reader: reader, deadline: deadline) else { return nil }
+            while process.isRunning && ProcessInfo.processInfo.systemUptime < deadline {
+                usleep(10_000)
+            }
+            if !process.isRunning, process.terminationStatus != 0 { return nil }
+            return parse(data)
         } catch {
             return nil
         }
     }
 
-    private static func readLimits(writer: FileHandle, reader: FileHandle, timeout: TimeInterval) throws -> UsageSnapshot? {
-        func send(_ message: String) throws {
-            try writer.write(contentsOf: Data((message + "\n").utf8))
-        }
-
-        try send(#"{"id":1,"method":"initialize","params":{"clientInfo":{"name":"rejoin","title":"Rejoin","version":"0.1.0"}}}"#)
-        let deadline = ProcessInfo.processInfo.systemUptime + timeout
-        var pending = Data()
+    private static func readOutput(reader: FileHandle, deadline: TimeInterval) -> Data? {
+        var data = Data()
         var chunk = [UInt8](repeating: 0, count: 8192)
-        let decoder = JSONDecoder()
         while true {
             let remaining = deadline - ProcessInfo.processInfo.systemUptime
             guard remaining > 0 else { return nil }
@@ -137,25 +169,18 @@ enum CodexUsage {
             guard ready > 0 else { return nil }
             let count = chunk.withUnsafeMutableBytes { read(reader.fileDescriptor, $0.baseAddress, $0.count) }
             if count < 0 && errno == EINTR { continue }
+            if count == 0 { return data }
             guard count > 0 else { return nil }
-            pending.append(contentsOf: chunk.prefix(count))
-
-            while let newline = pending.firstIndex(of: 10) {
-                let line = pending.prefix(upTo: newline)
-                pending.removeSubrange(...newline)
-                guard let response = try? decoder.decode(Response.self, from: line) else { continue }
-                switch response.id {
-                case 1:
-                    guard response.result != nil else { return nil }
-                    try send(#"{"method":"initialized"}"#)
-                    try send(#"{"id":2,"method":"account/rateLimits/read"}"#)
-                case 2:
-                    return response.result?.snapshot
-                default:
-                    continue
-                }
-            }
-            guard pending.count <= 1_048_576 else { return nil }
+            data.append(contentsOf: chunk.prefix(count))
+            guard data.count <= 1_048_576 else { return nil }
         }
+    }
+
+    private static func parseResetTime(_ value: String?) -> Date? {
+        guard let value, !value.isEmpty else { return nil }
+        let date = (try? Date(value, strategy: .iso8601))
+            ?? (try? Date(value, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true)))
+        guard let date, date.timeIntervalSince1970 > 0 else { return nil }
+        return date
     }
 }

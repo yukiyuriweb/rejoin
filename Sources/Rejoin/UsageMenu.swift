@@ -32,8 +32,8 @@ struct UsageMenu: View {
             TimelineView(.periodic(from: .now, by: 15)) { context in
                 GlassEffectContainer(spacing: 0) {
                     VStack(spacing: 10) {
-                        UsageCard(tool: .codex, snapshot: store.codexUsage, now: context.date)
                         UsageCard(tool: .claude, snapshot: store.claudeUsage, now: context.date)
+                        UsageCard(tool: .antigravity, snapshot: store.geminiUsage, now: context.date)
                     }
                 }
             }
@@ -137,12 +137,20 @@ private struct UsageCard: View {
     let snapshot: UsageSnapshot?
     let now: Date
 
+    private var title: String {
+        switch tool {
+        case .claude: "Claude Code"
+        case .antigravity: "Gemini"
+        default: tool.name
+        }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
                 ToolIcon(tool: tool, size: 24)
                     .accessibilityHidden(true)
-                Text(tool == .claude ? "Claude Code" : tool.name)
+                Text(title)
                     .font(.subheadline.weight(.semibold))
                     .accessibilityAddTraits(.isHeader)
                 Spacer()

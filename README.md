@@ -10,7 +10,7 @@ A lightweight, native macOS list of your coding-agent sessions — [Codex](https
 - Delete a Codex or Claude Code session from the toolbar, with ⌘⌫, by pressing Delete (⌫) in the session list, or by right-clicking: Codex sessions are deleted for good with `codex delete`, and a Claude Code transcript goes to the Trash with its folder of sub-agents and tool results
 - Search titles and directories; View › Bigger / Smaller (⌘+ / ⌘−) change the conversation's text size
 - Reloads when the app comes to the front, or with ⌘R
-- Shows 5-hour and weekly subscription quota remaining and reset times for Codex and Claude Code from the macOS menu bar
+- Shows 5-hour and weekly subscription quota remaining and reset times for Claude Code and Gemini from the macOS menu bar
 - Written in Swift with SwiftUI only — no Electron, no dependencies
 
 | Tool | Read from | Resume command |
@@ -30,7 +30,7 @@ Rejoin deletes Codex sessions through `codex delete --force` and moves Claude Co
 
 ## Usage limits
 
-Click the gauge icon in the macOS menu bar to see your usage and reset times in local time. Codex reads the active ChatGPT account's limits through `codex app-server`. Open the panel or click its refresh button to reload usage. A missing or expired window displays `—` until a current value arrives.
+Click the gauge icon in the macOS menu bar to see your usage and reset times in local time. Gemini reads the active Antigravity account's Gemini model limits through `agy usage --json`. Open the panel or click its refresh button to reload usage. A missing or expired window displays `—` until a current value arrives.
 
 Closing the Rejoin window removes it from the Dock and the ⌘Tab switcher while keeping the gauge in the menu bar. Open the usage panel and choose **Open Rejoin** to bring the window back. The **…** menu lets you refresh, toggle Open at Login, or quit.
 
