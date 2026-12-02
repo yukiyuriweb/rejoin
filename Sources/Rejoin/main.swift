@@ -231,6 +231,14 @@ func codexProcess(_ arguments: [String]) -> Process {
     return process
 }
 
+func agyProcess(_ arguments: [String]) -> Process {
+    // A login shell finds agy on the terminal PATH, preferring ~/.local/bin where agy installs updates.
+    let process = Process()
+    process.executableURL = URL(fileURLWithPath: "/bin/zsh")
+    process.arguments = ["-lc", "export PATH=\"$HOME/.local/bin:$PATH\"; exec agy \"$@\"", "rejoin"] + arguments
+    return process
+}
+
 func runCodex(_ arguments: [String], failureMessage: String) throws {
     let process = codexProcess(arguments)
     let stderr = Pipe()
@@ -282,8 +290,8 @@ final class Store: ObservableObject {
     @Published var errors: [String] = []
     @Published var deleteError: String?
     @Published var archiveError: String?
-    @Published private(set) var codexUsage: UsageSnapshot?
     @Published private(set) var claudeUsage: UsageSnapshot?
+    @Published private(set) var geminiUsage: UsageSnapshot?
     @Published private(set) var isRefreshingUsage = false
     @Published private(set) var changingSessions = Set<String>()
 
@@ -333,7 +341,7 @@ final class Store: ObservableObject {
         guard !isRefreshingUsage else { return }
         isRefreshingUsage = true
         Task {
-            codexUsage = await Task.detached(priority: .utility) { CodexUsage.load() }.value
+            geminiUsage = await Task.detached(priority: .utility) { GeminiUsage.load() }.value
             isRefreshingUsage = false
         }
     }
