@@ -245,11 +245,8 @@ struct ContentView: View {
 
     var shownSessions: [Session] { store.sessions.filter(isShown) }
     var selectedSessions: [Session] { shownSessions.filter { selectedSessionIDs.contains($0.id) } }
-    var selectedSession: Session? { selectedSessions.count == 1 ? selectedSessions.first : nil }
-    var pinnableSelectedSessions: [Session] { selectedSessions.filter { !$0.isArchived } }
 
-    var pinAction: PinAction {
-        let targets = pinnableSelectedSessions
+    func pinAction(for targets: [Session]) -> PinAction {
         let allPinned = !targets.isEmpty && targets.allSatisfy(\.isPinned)
         let isDisabled = targets.isEmpty || targets.allSatisfy { store.changingSessions.contains($0.id) }
         return PinAction(title: allPinned ? "Unpin" : "Pin", isDisabled: isDisabled) {
@@ -263,6 +260,10 @@ struct ContentView: View {
     }
 
     var body: some View {
+        // Filtering runs once per update; searching hundreds of sessions repeatedly made typing lag
+        let shown = shownSessions
+        let selected = shown.filter { selectedSessionIDs.contains($0.id) }
+        let pinnable = selected.filter { !$0.isArchived }
         NavigationSplitView {
             sidebar
                 .navigationSplitViewColumnWidth(min: 190, ideal: 230, max: 320)
@@ -271,19 +272,19 @@ struct ContentView: View {
                 SessionFilterBar(selection: $filter)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 9)
-                sessionList
+                sessionList(shown)
                     .frame(maxHeight: .infinity)
             }
             .navigationSplitViewColumnWidth(min: 300, ideal: 360)
             .navigationTitle(title)
         } detail: {
-            if let session = selectedSession {
+            if selected.count == 1, let session = selected.first {
                 TranscriptView(session: session)
                     // Lets other apps (such as time trackers) read the session's directory through the Accessibility API.
                     .navigationDocument(URL(fileURLWithPath: session.cwd.isEmpty ? home.path : session.cwd))
-            } else if selectedSessions.count > 1 {
+            } else if selected.count > 1 {
                 ContentUnavailableView(
-                    String(localized: "^[\(selectedSessions.count) session](inflect: true) selected"),
+                    String(localized: "^[\(selected.count) session](inflect: true) selected"),
                     systemImage: "checkmark.circle"
                 )
             } else {
@@ -298,10 +299,10 @@ struct ContentView: View {
                     .help("Reload")
             }
             ToolbarItem(placement: .primaryAction) {
-                if !pinnableSelectedSessions.isEmpty { PinButton(sessions: pinnableSelectedSessions) }
+                if !pinnable.isEmpty { PinButton(sessions: pinnable) }
             }
             ToolbarItem(placement: .primaryAction) {
-                if !selectedSessions.isEmpty { ArchiveButton(sessions: selectedSessions) }
+                if !selected.isEmpty { ArchiveButton(sessions: selected) }
             }
             ToolbarItem(placement: .primaryAction) {
                 Button { showingMobileSharing = true } label: {
@@ -310,9 +311,9 @@ struct ContentView: View {
                 .help("Mobile Sharing")
             }
             ToolbarItem(placement: .primaryAction) {
-                Button { requestDelete(selectedSessions) } label: { Label("Delete", systemImage: "trash") }
+                Button { requestDelete(selected) } label: { Label("Delete", systemImage: "trash") }
                     .keyboardShortcut(.delete)
-                    .disabled(!selectedSessions.contains(where: canDelete))
+                    .disabled(!selected.contains(where: canDelete))
                     .help("Delete")
             }
         }
@@ -337,8 +338,8 @@ struct ContentView: View {
             Text(store.archiveError ?? "")
         }
         .frame(minWidth: 1000, minHeight: 520)
-        .focusedSceneValue(\.pinAction, pinAction)
-        .onChange(of: shownSessions.map(\.id)) { _, ids in
+        .focusedSceneValue(\.pinAction, pinAction(for: pinnable))
+        .onChange(of: shown.map(\.id)) { _, ids in
             selectedSessionIDs.formIntersection(ids)
         }
         .onChange(of: hasSelectedFolder) { _, exists in
@@ -396,8 +397,7 @@ struct ContentView: View {
         }
     }
 
-    @ViewBuilder var sessionList: some View {
-        let sessions = shownSessions
+    @ViewBuilder func sessionList(_ sessions: [Session]) -> some View {
         if sessions.isEmpty && store.errors.isEmpty {
             if search.isEmpty {
                 ContentUnavailableView("No Sessions", systemImage: "tray")
