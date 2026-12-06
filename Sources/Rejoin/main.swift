@@ -540,6 +540,12 @@ struct RejoinApp: App {
         }
         .commands { RejoinCommands() }
 
+        Window("Statistics", id: "statistics") {
+            StatisticsView()
+                .environmentObject(appDelegate.store)
+        }
+        .defaultSize(width: 760, height: 460)
+
         MenuBarExtra("Rejoin Usage", systemImage: "gauge.with.dots.needle.50percent") {
             UsageMenu(showMainWindow: appDelegate.showMainWindow)
                 .environmentObject(appDelegate.store)

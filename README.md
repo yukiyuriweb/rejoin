@@ -9,6 +9,7 @@ A lightweight, native macOS list of your coding-agent sessions — [Codex](https
 - Pin one or more active sessions from the toolbar, with ⌘P, or by right-clicking to keep them in a **Pinned** section at the top of the list (newest first); archiving a pinned session unpins it automatically
 - Archive or restore sessions from the toolbar or right-click menu. Switch between **Active**, **Archived**, and **All** at the top of the session list. The list opens in **Active**.
 - Select one or more Codex or Claude Code sessions and delete them from the toolbar, with ⌘⌫, by pressing Delete (⌫) in the session list, or by right-clicking: Codex sessions are deleted for good with `codex delete`, and a Claude Code transcript goes to the Trash with its folder of sub-agents and tool results
+- Window › Statistics charts how many sessions you worked on each day for the last week or month, or each month for the last year, with the new ones at the bottom of each bar. A session counts on the days you wrote to it; the first of those is the day it was started
 - Search titles and directories; View › Bigger / Smaller (⌘+ / ⌘−) change the conversation's text size
 - Reloads when the app comes to the front, or with ⌘R
 - Shows 5-hour and weekly subscription quota remaining and reset times for Claude Code and Gemini from the macOS menu bar
