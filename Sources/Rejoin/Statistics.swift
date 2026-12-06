@@ -24,6 +24,7 @@ enum ActivityCache {
 
     /// Reads each changed session's transcript for the times of the user's messages and keeps the rest from the cache.
     /// A session whose transcript cannot be read counts only on the day it was last updated, and is read again next time.
+    /// When cancelled, it stops reading and caches what it has read so far.
     static func load(_ sessions: [Session], onProgress: @Sendable (Int, Int) -> Void) -> [String: SessionActivity] {
         let cached = (try? JSONDecoder().decode([String: SessionActivity].self, from: Data(contentsOf: file))) ?? [:]
         var result: [String: SessionActivity] = [:], toCache: [String: SessionActivity] = [:]
@@ -36,6 +37,7 @@ enum ActivityCache {
         }
         onProgress(0, stale.count)
         for (index, session) in stale.enumerated() {
+            if Task.isCancelled { break }
             let dates = ((try? loadTranscript(session)) ?? []).compactMap { $0.role == .user ? $0.date : nil }
             let days = Array(Set(dates.map(dayKey))).sorted()
             if days.isEmpty {
@@ -99,16 +101,18 @@ struct StatisticsView: View {
     var body: some View {
         content
             .frame(minWidth: 520, minHeight: 320)
-            .task(id: store.sessions.map { "\($0.id)@\($0.updated.timeIntervalSince1970)" }) {
-                guard !store.sessions.isEmpty else { return }
+            .task(id: store.hasLoaded ? store.sessions.map { "\($0.id)@\($0.updated.timeIntervalSince1970)" } : nil) {
+                guard store.hasLoaded else { return }
                 let sessions = store.sessions
                 let (updates, continuation) = AsyncStream<(Int, Int)>.makeStream(bufferingPolicy: .bufferingNewest(1))
                 let progressTask = Task {
                     for await (done, total) in updates where total > 0 { progress = (done, total) }
                 }
-                let loaded = await Task.detached(priority: .userInitiated) {
+                // A newer list of sessions cancels this task; the detached read must stop too
+                let load = Task.detached(priority: .userInitiated) {
                     ActivityCache.load(sessions) { continuation.yield(($0, $1)) }
-                }.value
+                }
+                let loaded = await withTaskCancellationHandler { await load.value } onCancel: { load.cancel() }
                 continuation.finish()
                 progressTask.cancel()
                 progress = nil
