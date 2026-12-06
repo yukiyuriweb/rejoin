@@ -49,6 +49,13 @@ struct SessionRow: View {
                     Text(session.title)
                         .font(.body.weight(.semibold))
                         .lineLimit(1)
+                    if session.isPinned {
+                        Label("Pinned", systemImage: "pin.fill")
+                            .labelStyle(.iconOnly)
+                            .font(.caption)
+                            .foregroundStyle(.tint)
+                            .help("Pinned")
+                    }
                     if session.isArchived {
                         Label("Archived", systemImage: "archivebox")
                             .labelStyle(.iconOnly)
@@ -87,19 +94,42 @@ struct CopyMenuItems: View {
     }
 }
 
-struct ArchiveButton: View {
+struct PinButton: View {
     @EnvironmentObject var store: Store
-    let session: Session
+    let sessions: [Session]
 
-    var title: LocalizedStringKey { session.isArchived ? "Restore from Archive" : "Archive" }
+    private var targets: [Session] { sessions.filter { !$0.isArchived } }
+    private var allPinned: Bool { !targets.isEmpty && targets.allSatisfy(\.isPinned) }
+    var title: LocalizedStringKey { allPinned ? "Unpin" : "Pin" }
 
     var body: some View {
-        Button { store.toggleArchive(session) } label: {
-            Label(title, systemImage: session.isArchived ? "arrow.up.bin" : "archivebox")
+        Button { store.setPinned(targets, pinned: !allPinned) } label: {
+            Label(title, systemImage: allPinned ? "pin.slash" : "pin")
         }
-        .disabled(store.changingSessions.contains(session.id))
+        .disabled(targets.isEmpty || targets.allSatisfy { store.changingSessions.contains($0.id) })
         .help(Text(title))
     }
+}
+
+struct ArchiveButton: View {
+    @EnvironmentObject var store: Store
+    let sessions: [Session]
+
+    private var allArchived: Bool { !sessions.isEmpty && sessions.allSatisfy(\.isArchived) }
+    var title: LocalizedStringKey { allArchived ? "Restore from Archive" : "Archive" }
+
+    var body: some View {
+        Button { store.setArchived(sessions, archived: !allArchived) } label: {
+            Label(title, systemImage: allArchived ? "arrow.up.bin" : "archivebox")
+        }
+        .disabled(sessions.isEmpty || sessions.allSatisfy { store.changingSessions.contains($0.id) })
+        .help(Text(title))
+    }
+}
+
+struct PendingDelete {
+    let sessions: [Session]
+    let skippedCount: Int
 }
 
 enum SidebarItem: Hashable {
@@ -192,10 +222,10 @@ struct SessionFilterBar: View {
 struct ContentView: View {
     @EnvironmentObject var store: Store
     @State private var selection: SidebarItem? = .all
-    @State private var selectedSessionID: String?
+    @State private var selectedSessionIDs: Set<String> = []
     @State private var search = ""
     @State private var filter: SessionFilter = .active
-    @State private var pendingDelete: Session?
+    @State private var pendingDelete: PendingDelete?
     @State private var showingMobileSharing = false
 
     var sidebarSessions: [Session] {
@@ -213,7 +243,16 @@ struct ContentView: View {
             || session.cwd.localizedCaseInsensitiveContains(search)
     }
 
-    var selectedSession: Session? { session(selectedSessionID) }
+    var shownSessions: [Session] { store.sessions.filter(isShown) }
+    var selectedSessions: [Session] { shownSessions.filter { selectedSessionIDs.contains($0.id) } }
+
+    func pinAction(for targets: [Session]) -> PinAction {
+        let allPinned = !targets.isEmpty && targets.allSatisfy(\.isPinned)
+        let isDisabled = targets.isEmpty || targets.allSatisfy { store.changingSessions.contains($0.id) }
+        return PinAction(title: allPinned ? "Unpin" : "Pin", isDisabled: isDisabled) {
+            store.setPinned(targets, pinned: !allPinned)
+        }
+    }
 
     var hasSelectedFolder: Bool {
         guard case .folder(let cwd) = selection else { return true }
@@ -221,6 +260,10 @@ struct ContentView: View {
     }
 
     var body: some View {
+        // Filtering runs once per update; searching hundreds of sessions repeatedly made typing lag
+        let shown = shownSessions
+        let selected = shown.filter { selectedSessionIDs.contains($0.id) }
+        let pinnable = selected.filter { !$0.isArchived }
         NavigationSplitView {
             sidebar
                 .navigationSplitViewColumnWidth(min: 190, ideal: 230, max: 320)
@@ -229,16 +272,21 @@ struct ContentView: View {
                 SessionFilterBar(selection: $filter)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 9)
-                sessionList
+                sessionList(shown)
                     .frame(maxHeight: .infinity)
             }
             .navigationSplitViewColumnWidth(min: 300, ideal: 360)
             .navigationTitle(title)
         } detail: {
-            if let session = selectedSession {
+            if selected.count == 1, let session = selected.first {
                 TranscriptView(session: session)
                     // Lets other apps (such as time trackers) read the session's directory through the Accessibility API.
                     .navigationDocument(URL(fileURLWithPath: session.cwd.isEmpty ? home.path : session.cwd))
+            } else if selected.count > 1 {
+                ContentUnavailableView(
+                    String(localized: "^[\(selected.count) session](inflect: true) selected"),
+                    systemImage: "checkmark.circle"
+                )
             } else {
                 ContentUnavailableView("Select a Session", systemImage: "text.bubble")
             }
@@ -251,7 +299,10 @@ struct ContentView: View {
                     .help("Reload")
             }
             ToolbarItem(placement: .primaryAction) {
-                if let session = selectedSession { ArchiveButton(session: session) }
+                if !pinnable.isEmpty { PinButton(sessions: pinnable) }
+            }
+            ToolbarItem(placement: .primaryAction) {
+                if !selected.isEmpty { ArchiveButton(sessions: selected) }
             }
             ToolbarItem(placement: .primaryAction) {
                 Button { showingMobileSharing = true } label: {
@@ -260,9 +311,9 @@ struct ContentView: View {
                 .help("Mobile Sharing")
             }
             ToolbarItem(placement: .primaryAction) {
-                Button { pendingDelete = selectedSession } label: { Label("Delete", systemImage: "trash") }
+                Button { requestDelete(selected) } label: { Label("Delete", systemImage: "trash") }
                     .keyboardShortcut(.delete)
-                    .disabled(!canDelete(selectedSession))
+                    .disabled(!selected.contains(where: canDelete))
                     .help("Delete")
             }
         }
@@ -270,15 +321,13 @@ struct ContentView: View {
             MobileSharingView(sharing: store.mobileSharing)
         }
         .confirmationDialog(deleteTitle, isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }),
-                            presenting: pendingDelete) { s in
+                            presenting: pendingDelete) { pending in
             Button("Delete", role: .destructive) {
-                if selectedSessionID == s.id { selectedSessionID = nil }
-                store.delete(s)
+                selectedSessionIDs.subtract(pending.sessions.map(\.id))
+                store.delete(pending.sessions)
             }
-        } message: { s in
-            Text(s.tool == .codex
-                 ? "The session is deleted permanently with codex delete. This cannot be undone."
-                 : "The conversation file is moved to the Trash.")
+        } message: { pending in
+            Text(deleteMessage(for: pending))
         }
         .alert("Could not delete the session", isPresented: Binding(get: { store.deleteError != nil }, set: { if !$0 { store.deleteError = nil } })) {
         } message: {
@@ -289,8 +338,9 @@ struct ContentView: View {
             Text(store.archiveError ?? "")
         }
         .frame(minWidth: 1000, minHeight: 520)
-        .onChange(of: selectedSession?.id) { _, id in
-            if id == nil { selectedSessionID = nil }
+        .focusedSceneValue(\.pinAction, pinAction(for: pinnable))
+        .onChange(of: shown.map(\.id)) { _, ids in
+            selectedSessionIDs.formIntersection(ids)
         }
         .onChange(of: hasSelectedFolder) { _, exists in
             if !exists { selection = .all }
@@ -347,8 +397,7 @@ struct ContentView: View {
         }
     }
 
-    @ViewBuilder var sessionList: some View {
-        let sessions = store.sessions.filter(isShown)
+    @ViewBuilder func sessionList(_ sessions: [Session]) -> some View {
         if sessions.isEmpty && store.errors.isEmpty {
             if search.isEmpty {
                 ContentUnavailableView("No Sessions", systemImage: "tray")
@@ -356,40 +405,76 @@ struct ContentView: View {
                 ContentUnavailableView.search(text: search)
             }
         } else {
-            List(selection: $selectedSessionID) {
+            let pinned = sessions.filter(\.isPinned)
+            let unpinned = sessions.filter { !$0.isPinned }
+            List(selection: $selectedSessionIDs) {
                 ForEach(store.errors, id: \.self) {
                     Label($0, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red)
                 }
-                ForEach(sessions) { s in
-                    SessionRow(session: s, subtitle: subtitle(for: s))
-                        .tag(s.id)
+                if pinned.isEmpty {
+                    ForEach(sessions) { s in
+                        SessionRow(session: s, subtitle: subtitle(for: s))
+                            .tag(s.id)
+                    }
+                } else {
+                    Section("Pinned") {
+                        ForEach(pinned) { s in
+                            SessionRow(session: s, subtitle: subtitle(for: s))
+                                .tag(s.id)
+                        }
+                    }
+                    if !unpinned.isEmpty {
+                        Section("Sessions") {
+                            ForEach(unpinned) { s in
+                                SessionRow(session: s, subtitle: subtitle(for: s))
+                                    .tag(s.id)
+                            }
+                        }
+                    }
                 }
             }
             // Double-click or Return resumes the session in the terminal
             .contextMenu(forSelectionType: String.self) { ids in
-                if let s = session(ids.first) {
+                let targets = self.sessions(for: ids)
+                if targets.count == 1, let s = targets.first {
                     if s.canResume {
                         Button("Open in \(terminalName)") { openInTerminal(s) }
                         Divider()
                     }
                     CopyMenuItems(session: s)
                     Divider()
-                    ArchiveButton(session: s)
+                    if !s.isArchived { PinButton(sessions: [s]) }
+                    ArchiveButton(sessions: [s])
                     if s.tool.canDelete {
                         Divider()
-                        Button("Delete…", role: .destructive) { pendingDelete = s }
+                        Button("Delete…", role: .destructive) { requestDelete([s]) }
                             .keyboardShortcut(.delete, modifiers: [])
                             .disabled(!canDelete(s))
                     }
+                } else if targets.count > 1 {
+                    let pinnable = targets.filter { !$0.isArchived }
+                    if !pinnable.isEmpty { PinButton(sessions: pinnable) }
+                    ArchiveButton(sessions: targets)
+                    let deletable = targets.filter(canDelete)
+                    if !deletable.isEmpty {
+                        Divider()
+                        Button(String(localized: "Delete ^[\(deletable.count) session](inflect: true)…"), role: .destructive) {
+                            requestDelete(targets)
+                        }
+                        .keyboardShortcut(.delete, modifiers: [])
+                    }
                 }
             } primaryAction: { ids in
-                if let s = session(ids.first), s.canResume { openInTerminal(s) }
+                let targets = self.sessions(for: ids)
+                if targets.count == 1, let s = targets.first, s.canResume { openInTerminal(s) }
             }
             .onDeleteCommand {
-                if let session = selectedSession, canDelete(session) { pendingDelete = session }
+                requestDelete(selectedSessions)
             }
             .onCopyCommand {
-                selectedSession.map { [NSItemProvider(object: $0.reference as NSString)] } ?? []
+                selectedSessions.isEmpty
+                    ? []
+                    : [NSItemProvider(object: selectedSessions.map(\.reference).joined(separator: "\n") as NSString)]
             }
         }
     }
@@ -400,18 +485,47 @@ struct ContentView: View {
         return folderName(s.cwd)
     }
 
-    func session(_ id: String?) -> Session? {
-        guard let id else { return nil }
-        return store.sessions.first { $0.id == id && isShown($0) }
+    func sessions(for ids: Set<String>) -> [Session] {
+        shownSessions.filter { ids.contains($0.id) }
     }
 
-    func canDelete(_ session: Session?) -> Bool {
-        guard let session else { return false }
-        return session.tool.canDelete && !store.changingSessions.contains(session.id)
+    func canDelete(_ session: Session) -> Bool {
+        session.tool.canDelete && !store.changingSessions.contains(session.id)
+    }
+
+    func requestDelete(_ targets: [Session]) {
+        let deletable = targets.filter(canDelete)
+        guard !deletable.isEmpty else { return }
+        let skipped = targets.filter { !$0.tool.canDelete }.count
+        pendingDelete = PendingDelete(sessions: deletable, skippedCount: skipped)
     }
 
     var deleteTitle: String {
-        pendingDelete.map { String(localized: "Delete \u{201C}\($0.title)\u{201D}?") } ?? ""
+        guard let pending = pendingDelete else { return "" }
+        if pending.sessions.count == 1, let s = pending.sessions.first {
+            return String(localized: "Delete \u{201C}\(s.title)\u{201D}?")
+        }
+        return String(localized: "Delete ^[\(pending.sessions.count) session](inflect: true)?")
+    }
+
+    func deleteMessage(for pending: PendingDelete) -> String {
+        let hasCodex = pending.sessions.contains { $0.tool == .codex }
+        let hasClaude = pending.sessions.contains { $0.tool == .claude }
+        let main: String
+        if pending.sessions.count == 1 {
+            main = hasCodex
+                ? String(localized: "The session is deleted permanently with codex delete. This cannot be undone.")
+                : String(localized: "The conversation file is moved to the Trash.")
+        } else if hasCodex && hasClaude {
+            main = String(localized: "Codex sessions are deleted permanently with codex delete and cannot be undone. Claude conversation files are moved to the Trash.")
+        } else if hasCodex {
+            main = String(localized: "The sessions are deleted permanently with codex delete. This cannot be undone.")
+        } else {
+            main = String(localized: "The conversation files are moved to the Trash.")
+        }
+        guard pending.skippedCount > 0 else { return main }
+        let skipped = String(localized: "^[\(pending.skippedCount) selected session](inflect: true) cannot be deleted and will be kept.")
+        return main + "\n" + skipped
     }
 
     var title: String {

@@ -22,6 +22,7 @@ export type Session = {
   title: string;
   updated: string;
   isArchived: boolean;
+  isPinned?: boolean;
   transcriptUnavailable?: boolean;
   messages: Message[];
 };
@@ -55,6 +56,7 @@ function isSession(value: unknown): value is Session {
     && typeof value.title === 'string'
     && isDate(value.updated)
     && typeof value.isArchived === 'boolean'
+    && (value.isPinned === undefined || typeof value.isPinned === 'boolean')
     && (value.transcriptUnavailable === undefined || typeof value.transcriptUnavailable === 'boolean')
     && Array.isArray(value.messages) && value.messages.every(isMessage);
 }

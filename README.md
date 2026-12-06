@@ -6,8 +6,9 @@ A lightweight, native macOS list of your coding-agent sessions — [Codex](https
 - Pick a session to read its conversation — your messages and the agent's replies with their Markdown (headings, lists, tables, code), and tool calls folded into a count
 - Double-click a session (or press Return) to resume it in a new [Ghostty](https://ghostty.org) tab in its directory; without Ghostty, in a new Terminal window
 - ⌘C copies a one-line reference to the session — tool, ID, title, directory and transcript file — to paste into a new session so the agent can look it up; right-click for the ID, title or resume command alone
+- Pin one or more active sessions from the toolbar, with ⌘P, or by right-clicking to keep them in a **Pinned** section at the top of the list (newest first); archiving a pinned session unpins it automatically
 - Archive or restore sessions from the toolbar or right-click menu. Switch between **Active**, **Archived**, and **All** at the top of the session list. The list opens in **Active**.
-- Delete a Codex or Claude Code session from the toolbar, with ⌘⌫, by pressing Delete (⌫) in the session list, or by right-clicking: Codex sessions are deleted for good with `codex delete`, and a Claude Code transcript goes to the Trash with its folder of sub-agents and tool results
+- Select one or more Codex or Claude Code sessions and delete them from the toolbar, with ⌘⌫, by pressing Delete (⌫) in the session list, or by right-clicking: Codex sessions are deleted for good with `codex delete`, and a Claude Code transcript goes to the Trash with its folder of sub-agents and tool results
 - Search titles and directories; View › Bigger / Smaller (⌘+ / ⌘−) change the conversation's text size
 - Reloads when the app comes to the front, or with ⌘R
 - Shows 5-hour and weekly subscription quota remaining and reset times for Claude Code and Gemini from the macOS menu bar
@@ -74,7 +75,7 @@ For changes to the Android native modules, Expo SDK, or native configuration, in
 
 Drive stores one app-private file per conversation and a list of the current files. Use one Mac as the writer. The Mac publishes the new list after all referenced files have been uploaded. It then removes the old single-file export (`rejoin-sessions.json`), if present, and retries any failed cleanup during the next sync. Sync on the Mac first to populate the new format.
 
-The export contains titles, timestamps, archive status, messages, and tool-call counts. Titles and message text can include private information. Android downloads only changed conversation files and keeps a local copy for offline reading. **Clear local copy** removes that device's copy. Disconnecting Drive on the Mac turns off automatic sync and removes its credentials from Keychain. The shared files stay in Drive.
+The export contains titles, timestamps, archive and pin status, messages, and tool-call counts. Titles and message text can include private information. Android downloads only changed conversation files and keeps a local copy for offline reading. **Clear local copy** removes that device's copy. Disconnecting Drive on the Mac turns off automatic sync and removes its credentials from Keychain. The shared files stay in Drive.
 
 ## macOS requirements
 

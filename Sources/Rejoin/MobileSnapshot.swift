@@ -33,6 +33,7 @@ struct MobileSession: Encodable {
     let title: String
     let updated: Date
     let isArchived: Bool
+    let isPinned: Bool
     let transcriptUnavailable: Bool
     let messages: [EntryMessage]
 
@@ -49,6 +50,7 @@ struct MobileSession: Encodable {
         title = session.title
         updated = session.updated
         isArchived = session.isArchived
+        isPinned = session.isPinned
         transcriptUnavailable = transcript == nil
         messages = (transcript ?? []).map { message in
             switch message.role {
@@ -69,6 +71,7 @@ struct MobileSession: Encodable {
             let title: String
             let updated: Date
             let archived: Bool
+            let pinned: Bool
             let path: String
             let modified: Date?
             let size: Int?
@@ -86,7 +89,7 @@ struct MobileSession: Encodable {
             )
         }
         let source = Source(reader: readerVersion, title: session.title, updated: session.updated, archived: session.isArchived,
-                            path: path, modified: attributes?.contentModificationDate, size: attributes?.fileSize)
+                            pinned: session.isPinned, path: path, modified: attributes?.contentModificationDate, size: attributes?.fileSize)
         let encoder = JSONEncoder()
         encoder.outputFormatting = .sortedKeys
         return DriveSessionIndex.digest(try encoder.encode(source))
