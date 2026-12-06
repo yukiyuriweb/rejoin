@@ -43,6 +43,7 @@ struct Session: Identifiable, Sendable {
     /// The JSONL holding the conversation, for the tools that keep one per session
     var transcriptPath = ""
     var isArchived = false
+    var isPinned = false
 
     var canResume: Bool { tool != .codex || !isArchived }
     var command: String { tool.resumeCommand(sessionID) }
@@ -298,11 +299,17 @@ final class Store: ObservableObject {
     let mobileSharing = MobileSharing()
 
     private let archiveKey = "archivedSessionIDs"
+    private let pinKey = "pinnedSessionIDs"
     private var reloadTask: Task<Void, Never>?
 
     private var localArchive: Set<String> {
         get { Set(UserDefaults.standard.stringArray(forKey: archiveKey) ?? []) }
         set { UserDefaults.standard.set(newValue.sorted(), forKey: archiveKey) }
+    }
+
+    private var pinnedIDs: Set<String> {
+        get { Set(UserDefaults.standard.stringArray(forKey: pinKey) ?? []) }
+        set { UserDefaults.standard.set(newValue.sorted(), forKey: pinKey) }
     }
 
     @discardableResult
@@ -311,7 +318,7 @@ final class Store: ObservableObject {
         let task = Task {
             let (sessions, errors) = await Task.detached { loadAll() }.value
             guard !Task.isCancelled else { return }
-            self.sessions = withLocalArchive(sessions)
+            self.sessions = withLocalState(sessions)
             self.errors = errors
         }
         reloadTask = task
@@ -323,15 +330,18 @@ final class Store: ObservableObject {
         guard result.errors.isEmpty else {
             throw fail(result.errors.joined(separator: "\n"))
         }
-        return withLocalArchive(result.sessions)
+        return withLocalState(result.sessions)
     }
 
-    private func withLocalArchive(_ sessions: [Session]) -> [Session] {
+    private func withLocalState(_ sessions: [Session]) -> [Session] {
         let archived = localArchive
+        let pinned = pinnedIDs
         return sessions.map { session in
-            guard session.tool != .codex else { return session }
             var session = session
-            session.isArchived = archived.contains(session.id)
+            if session.tool != .codex {
+                session.isArchived = archived.contains(session.id)
+            }
+            session.isPinned = !session.isArchived && pinned.contains(session.id)
             return session
         }
     }
@@ -351,48 +361,101 @@ final class Store: ObservableObject {
         reloadUsage()
     }
 
-    func toggleArchive(_ session: Session) {
-        guard !changingSessions.contains(session.id) else { return }
-        if session.tool != .codex {
-            if session.isArchived {
-                localArchive.remove(session.id)
-            } else {
-                localArchive.insert(session.id)
-            }
-            if let index = sessions.firstIndex(where: { $0.id == session.id }) {
-                sessions[index].isArchived = !session.isArchived
-            }
-            return
+    func setPinned(_ sessions: [Session], pinned: Bool) {
+        let ids = Set(sessions.compactMap { session -> String? in
+            guard !changingSessions.contains(session.id) else { return nil }
+            if pinned && session.isArchived { return nil }
+            return session.id
+        })
+        guard !ids.isEmpty else { return }
+        if pinned {
+            pinnedIDs.formUnion(ids)
+        } else {
+            pinnedIDs.subtract(ids)
         }
-
-        changingSessions.insert(session.id)
-        Task {
-            defer { changingSessions.remove(session.id) }
-            do {
-                try await Task.detached {
-                    if session.isArchived {
-                        try runCodex(["unarchive", session.sessionID], failureMessage: String(localized: "codex unarchive failed"))
-                    } else {
-                        try runCodex(["archive", session.sessionID], failureMessage: String(localized: "codex archive failed"))
-                    }
-                }.value
-                await reload().value
-            } catch {
-                archiveError = error.localizedDescription
-                reload()
-            }
+        for index in self.sessions.indices where ids.contains(self.sessions[index].id) {
+            self.sessions[index].isPinned = pinned
         }
     }
 
-    func delete(_ session: Session) {
-        guard changingSessions.insert(session.id).inserted else { return }
+    func setArchived(_ sessions: [Session], archived: Bool) {
+        let targets = sessions.filter { $0.isArchived != archived && !changingSessions.contains($0.id) }
+        guard !targets.isEmpty else { return }
+
+        let localTargets = targets.filter { $0.tool != .codex }
+        if !localTargets.isEmpty {
+            let localIDs = Set(localTargets.map(\.id))
+            if archived {
+                localArchive.formUnion(localIDs)
+                pinnedIDs.subtract(localIDs)
+            } else {
+                localArchive.subtract(localIDs)
+            }
+            for index in self.sessions.indices where localIDs.contains(self.sessions[index].id) {
+                self.sessions[index].isArchived = archived
+                if archived { self.sessions[index].isPinned = false }
+            }
+        }
+
+        let codexTargets = targets.filter { $0.tool == .codex }
+        guard !codexTargets.isEmpty else { return }
+        let codexIDs = Set(codexTargets.map(\.id))
+        changingSessions.formUnion(codexIDs)
         Task {
-            defer { changingSessions.remove(session.id) }
-            do {
-                try await Task.detached { try deleteSession(session) }.value
-                localArchive.remove(session.id)
-            } catch {
-                deleteError = error.localizedDescription
+            defer { changingSessions.subtract(codexIDs) }
+            let failureMessage = archived
+                ? String(localized: "codex archive failed")
+                : String(localized: "codex unarchive failed")
+            let subcommand = archived ? "archive" : "unarchive"
+            let (succeededIDs, errors) = await Task.detached { () -> (Set<String>, [String]) in
+                var succeeded = Set<String>()
+                var errors: [String] = []
+                for session in codexTargets {
+                    do {
+                        try runCodex([subcommand, session.sessionID], failureMessage: failureMessage)
+                        succeeded.insert(session.id)
+                    } catch {
+                        errors.append(error.localizedDescription)
+                    }
+                }
+                return (succeeded, errors)
+            }.value
+            if archived, !succeededIDs.isEmpty {
+                pinnedIDs.subtract(succeededIDs)
+            }
+            if !errors.isEmpty {
+                archiveError = errors.joined(separator: "\n")
+            }
+            await reload().value
+        }
+    }
+
+    func delete(_ sessions: [Session]) {
+        let targets = sessions.filter { $0.tool.canDelete && !changingSessions.contains($0.id) }
+        guard !targets.isEmpty else { return }
+        let targetIDs = Set(targets.map(\.id))
+        changingSessions.formUnion(targetIDs)
+        Task {
+            defer { changingSessions.subtract(targetIDs) }
+            let (deletedIDs, errors) = await Task.detached { () -> (Set<String>, [String]) in
+                var deleted = Set<String>()
+                var errors: [String] = []
+                for session in targets {
+                    do {
+                        try deleteSession(session)
+                        deleted.insert(session.id)
+                    } catch {
+                        errors.append(error.localizedDescription)
+                    }
+                }
+                return (deleted, errors)
+            }.value
+            if !deletedIDs.isEmpty {
+                localArchive.subtract(deletedIDs)
+                pinnedIDs.subtract(deletedIDs)
+            }
+            if !errors.isEmpty {
+                deleteError = errors.joined(separator: "\n")
             }
             await reload().value
         }
@@ -428,14 +491,32 @@ func folderName(_ cwd: String) -> String {
 }
 
 
+struct PinAction {
+    let title: LocalizedStringKey
+    let isDisabled: Bool
+    let perform: () -> Void
+}
+
+extension FocusedValues {
+    @Entry var pinAction: PinAction?
+}
+
 /// Base text size for the conversation; View > Bigger / Smaller change it
 let defaultFontSize = 13.0
 let fontSizeRange = 10.0...24.0
 
-struct FontSizeCommands: Commands {
+struct RejoinCommands: Commands {
     @AppStorage("fontSize") private var fontSize = defaultFontSize
+    @FocusedValue(\.pinAction) private var pinAction
 
     var body: some Commands {
+        CommandGroup(replacing: .printItem) {}
+        CommandGroup(after: .pasteboard) {
+            Divider()
+            Button(pinAction?.title ?? "Pin") { pinAction?.perform() }
+                .keyboardShortcut("p")
+                .disabled(pinAction?.isDisabled ?? true)
+        }
         CommandGroup(after: .toolbar) {
             Divider()
             Button("Bigger") { fontSize = min(fontSize + 1, fontSizeRange.upperBound) }
@@ -457,7 +538,7 @@ struct RejoinApp: App {
                 .environmentObject(appDelegate.store)
                 .background(MainWindowTracker(appDelegate: appDelegate))
         }
-        .commands { FontSizeCommands() }
+        .commands { RejoinCommands() }
 
         MenuBarExtra("Rejoin Usage", systemImage: "gauge.with.dots.needle.50percent") {
             UsageMenu(showMainWindow: appDelegate.showMainWindow)

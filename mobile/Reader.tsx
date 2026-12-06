@@ -1,6 +1,6 @@
 import { memo, useDeferredValue, useRef, useState, type ReactNode, type Ref } from 'react';
 import {
-  ActivityIndicator, FlatList, Pressable,
+  ActivityIndicator, FlatList, Pressable, SectionList,
   StyleSheet, Text, TextInput, View, useColorScheme, type TextStyle,
 } from 'react-native';
 import { Renderer, useMarkdown } from 'react-native-marked';
@@ -44,6 +44,14 @@ function HeaderIcon({ name, color }: { name: 'search' | 'refresh' | 'settings'; 
         <Path d="M9 3h6l.5 2.5 2 .9 2.2-.8 2.2 3.8-1.8 1.7v2l1.8 1.7-2.2 3.8-2.2-.8-2 .9-.5 2.5H9l-.5-2.5-2-.9-2.2.8-2.2-3.8L4 13.1v-2L2.1 9.4l2.2-3.8 2.2.8 2-.9z"
           fill="none" stroke={color} strokeWidth={1.6} strokeLinejoin="round" />
       </>}
+    </Svg>
+  );
+}
+
+function PinIcon({ color }: { color: string }) {
+  return (
+    <Svg width={14} height={14} viewBox="0 0 24 24" aria-hidden style={styles.pinIcon}>
+      <Path d="M16 3v5l2 2v2h-5v7l-1 2-1-2v-7H6v-2l2-2V3z" fill={color} />
     </Svg>
   );
 }
@@ -207,6 +215,16 @@ export function Reader({ tool }: { tool: Session['tool'] }) {
     && (!search || containsSearch(session.title) || containsSearch(toolNames[session.tool])
       || session.messages.some(message => message.role !== 'tools' && containsSearch(message.text))),
   );
+  const pinned = sessions.filter(session => session.isPinned && !session.isArchived);
+  const unpinned = sessions.filter(session => !(session.isPinned && !session.isArchived));
+  const sections = pinned.length
+    ? [
+      { key: 'pinned', title: t.pinned, data: pinned },
+      ...(unpinned.length ? [{ key: 'sessions', title: t.sessions, data: unpinned }] : []),
+    ]
+    : unpinned.length
+      ? [{ key: 'sessions', title: '', data: unpinned }]
+      : [];
 
   return (
     <SafeAreaView edges={['top', 'left', 'right']} style={[styles.screen, { backgroundColor: palette.background }]}>
@@ -267,16 +285,29 @@ export function Reader({ tool }: { tool: Session['tool'] }) {
               ))}
             </View>
           </View>
-          <FlatList data={sessions} keyExtractor={session => session.id} keyboardShouldPersistTaps="handled"
+          <SectionList sections={sections} keyExtractor={session => session.id} keyboardShouldPersistTaps="handled"
+            stickySectionHeadersEnabled={false}
             contentContainerStyle={styles.list}
             ListEmptyComponent={
               <Text style={[styles.empty, { color: palette.muted }]}>{toolSessions.length ? t.noMatch : busy ? t.waitingForSessions : t.empty}</Text>
             }
+            renderSectionHeader={({ section }) => section.title ? (
+              <Text style={[
+                styles.sectionHeader,
+                section.key === 'sessions' && styles.sectionHeaderSpaced,
+                { color: palette.muted },
+              ]}>
+                {section.title}
+              </Text>
+            ) : null}
             renderItem={({ item }) => (
               <Pressable accessibilityRole="button" onPress={() => router.push({ pathname: '/conversation/[id]', params: { id: item.id } })} style={({ pressed }) => [
                 styles.row, { backgroundColor: palette.surface, borderColor: palette.border }, pressed && styles.dim,
               ]}>
-                <Text numberOfLines={2} style={[styles.rowTitle, { color: palette.ink }]}>{item.title}</Text>
+                <View style={styles.rowTitleLine}>
+                  {item.isPinned && !item.isArchived && <PinIcon color={palette.accent} />}
+                  <Text numberOfLines={2} style={[styles.rowTitle, { color: palette.ink }]}>{item.title}</Text>
+                </View>
                 <Text style={[styles.meta, { color: palette.muted }]}>
                   {toolNames[item.tool]} · {new Date(item.updated).toLocaleDateString()}
                   {item.isArchived ? ' · ' + t.archived : ''}
@@ -312,8 +343,12 @@ const styles = StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth, borderColor: 'transparent', borderRadius: 10 },
   filterText: { fontSize: 13, fontWeight: '600', textAlign: 'center' },
   list: { paddingHorizontal: 18, paddingBottom: 20, gap: 8 },
+  sectionHeader: { fontSize: 13, fontWeight: '700', paddingHorizontal: 2, paddingBottom: 2 },
+  sectionHeaderSpaced: { paddingTop: 10 },
   row: { padding: 13, borderRadius: 9, borderWidth: StyleSheet.hairlineWidth, gap: 5 },
-  rowTitle: { fontSize: 16, lineHeight: 22, fontWeight: '600' },
+  rowTitleLine: { flexDirection: 'row', alignItems: 'flex-start', gap: 6 },
+  pinIcon: { marginTop: 4 },
+  rowTitle: { flex: 1, fontSize: 16, lineHeight: 22, fontWeight: '600' },
   meta: { fontSize: 13, lineHeight: 19 },
   empty: { paddingVertical: 18, fontSize: 16, lineHeight: 23 },
   bar: { paddingHorizontal: 18, paddingVertical: 8, borderBottomWidth: StyleSheet.hairlineWidth,

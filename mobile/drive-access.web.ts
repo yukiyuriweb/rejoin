@@ -19,6 +19,7 @@ const sample: Snapshot = {
     tool: tools[index % tools.length],
     updated: new Date(time - index * 86400000).toISOString(),
     isArchived: index % 3 === 2,
+    isPinned: index === 0 || index === 4,
     messages: [
       { role: 'user', text: `「${title}」の作業を進めてください。` },
       { role: 'assistant', text: 'これは Web プレビュー用のサンプル会話です。' },

@@ -3,7 +3,7 @@ const japanese = Intl.DateTimeFormat().resolvedOptions().locale.toLowerCase().st
 const en = {
   back: 'Sessions', search: 'Search sessions and conversations', settings: 'Settings',
   jumpToEnd: 'Jump to end',
-  all: 'All', active: 'Active', archived: 'Archived', refresh: 'Sync',
+  all: 'All', active: 'Active', archived: 'Archived', pinned: 'Pinned', sessions: 'Sessions', refresh: 'Sync',
   connect: 'Connect Google Drive', clear: 'Clear local copy', clearTitle: 'Clear the local copy?',
   clearBody: 'The copy in Google Drive stays available. Sync to download it to this device.',
   cancel: 'Cancel', noMatch: 'No matching sessions', empty: 'No sessions for this tool',
@@ -39,7 +39,7 @@ const en = {
 const ja: typeof en = {
   back: 'セッション一覧', search: 'タイトル・会話を検索', settings: '設定',
   jumpToEnd: '末尾へ',
-  all: 'すべて', active: '未アーカイブ', archived: 'アーカイブ済み', refresh: '同期',
+  all: 'すべて', active: '未アーカイブ', archived: 'アーカイブ済み', pinned: 'ピン留め', sessions: 'セッション', refresh: '同期',
   connect: 'Google Driveに接続', clear: '端末の履歴を消去', clearTitle: '端末の履歴を消去しますか？',
   clearBody: 'Drive上の履歴は保持されます。再接続するとこの端末に取り込めます。',
   cancel: 'キャンセル', noMatch: '一致するセッションがありません', empty: 'このツールのセッションはありません',

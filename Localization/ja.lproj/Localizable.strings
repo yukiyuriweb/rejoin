@@ -4,6 +4,11 @@
 "Copy ID" = "ID をコピー";
 "Reload" = "再読み込み";
 "All Sessions" = "すべてのセッション";
+"Pinned" = "ピン留め";
+"Sessions" = "セッション";
+"Pin" = "ピン留め";
+"Unpin" = "ピン留めを解除";
+"^[%lld session](inflect: true) selected" = "%lld件のセッションを選択中";
 "Directories" = "ディレクトリ";
 "No Sessions" = "セッションがありません";
 "No Directory" = "ディレクトリなし";
@@ -64,8 +69,14 @@
 "Delete" = "削除";
 "Delete…" = "削除…";
 "Delete “%@”?" = "「%@」を削除しますか？";
+"Delete ^[%lld session](inflect: true)?" = "%lld件のセッションを削除しますか？";
+"Delete ^[%lld session](inflect: true)…" = "%lld件のセッションを削除…";
 "The session is deleted permanently with codex delete. This cannot be undone." = "codex delete でセッションを完全に削除します。元に戻せません。";
+"The sessions are deleted permanently with codex delete. This cannot be undone." = "codex delete でこれらのセッションを完全に削除します。元に戻せません。";
 "The conversation file is moved to the Trash." = "会話ファイルをゴミ箱に移します。";
+"The conversation files are moved to the Trash." = "これらの会話ファイルをゴミ箱に移します。";
+"Codex sessions are deleted permanently with codex delete and cannot be undone. Claude conversation files are moved to the Trash." = "Codex のセッションは codex delete で完全に削除されます（元に戻せません）。Claude の会話ファイルはゴミ箱に移されます。";
+"^[%lld selected session](inflect: true) cannot be deleted and will be kept." = "選択中のうち削除できない%lld件はそのまま残ります。";
 "Could not delete the session" = "セッションを削除できませんでした";
 "codex delete failed" = "codex delete に失敗しました";
 "%@ sessions cannot be deleted" = "%@ のセッションは削除できません";
