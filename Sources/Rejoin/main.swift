@@ -288,6 +288,8 @@ func loadAll(requireComplete: Bool = false, onProgress: ((Int, Int) -> Void)? = 
 @MainActor
 final class Store: ObservableObject {
     @Published var sessions: [Session] = []
+    /// Whether sessions has been read at least once, so an empty list means there are none
+    @Published private(set) var hasLoaded = false
     @Published var errors: [String] = []
     @Published var deleteError: String?
     @Published var archiveError: String?
@@ -320,6 +322,7 @@ final class Store: ObservableObject {
             guard !Task.isCancelled else { return }
             self.sessions = withLocalState(sessions)
             self.errors = errors
+            hasLoaded = true
         }
         reloadTask = task
         return task
@@ -539,6 +542,12 @@ struct RejoinApp: App {
                 .background(MainWindowTracker(appDelegate: appDelegate))
         }
         .commands { RejoinCommands() }
+
+        Window("Statistics", id: "statistics") {
+            StatisticsView()
+                .environmentObject(appDelegate.store)
+        }
+        .defaultSize(width: 760, height: 460)
 
         MenuBarExtra("Rejoin Usage", systemImage: "gauge.with.dots.needle.50percent") {
             UsageMenu(showMainWindow: appDelegate.showMainWindow)

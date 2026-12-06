@@ -119,3 +119,15 @@
 "Google returned an incomplete file list." = "Google Driveのファイル一覧をすべて取得できませんでした。";
 "Sent %lld conversations." = "%lld件の会話を送信しました。";
 "Kept the previous text for %lld conversations. Rejoin will retry on the next sync." = "%lld件は前回の会話本文を保持しました。次回の同期で再試行します。";
+"Statistics" = "統計";
+"Range" = "期間";
+"Week" = "1週間";
+"Month" = "1か月";
+"Year" = "1年";
+"Sessions worked on" = "作業したセッション";
+"New sessions" = "新規セッション";
+"New" = "新規";
+"Continued" = "継続";
+"Worked on: %lld" = "作業: %lld件";
+"New: %lld" = "新規: %lld件";
+"Reading conversations… %lld of %lld" = "会話を読み込み中… %lld / %lld";

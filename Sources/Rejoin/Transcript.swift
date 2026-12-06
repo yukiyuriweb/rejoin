@@ -9,19 +9,21 @@ struct Message: Identifiable, Sendable {
     let role: Role
     var text: String
     var toolCount = 0
+    /// When the user sent it, for the activity statistics
+    var date: Date?
 }
 
 /// Collects messages, folding runs of assistant text into one message and runs of tool calls into one count
 struct TranscriptBuilder {
     var messages: [Message] = []
 
-    mutating func say(_ role: Role, _ text: String) {
+    mutating func say(_ role: Role, _ text: String, at date: Date? = nil) {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
         if role == .assistant, let last = messages.indices.last, messages[last].role == .assistant {
             messages[last].text += "\n\n" + text
         } else {
-            messages.append(Message(id: messages.count, role: role, text: text))
+            messages.append(Message(id: messages.count, role: role, text: text, date: date))
         }
     }
 
@@ -41,6 +43,12 @@ func loadTranscript(_ session: Session) throws -> [Message] {
     case .antigravity: try antigravityTranscript(session.sessionID)
     case .copilot: try copilotTranscript(session.sessionID)
     }
+}
+
+/// Claude, Codex and Copilot write ISO 8601 times, with or without fractional seconds
+func isoDate(_ value: Any?) -> Date? {
+    guard let s = value as? String else { return nil }
+    return (try? Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse(s)) ?? (try? Date.ISO8601FormatStyle().parse(s))
 }
 
 func jsonLines(_ path: String) throws -> [[String: Any]] {
@@ -86,7 +94,7 @@ func codexTranscript(_ path: String) throws -> [Message] {
             case "user":
                 for t in parts {
                     let s = t.trimmingCharacters(in: .whitespacesAndNewlines)
-                    if !s.hasPrefix("<") && !s.hasPrefix("# AGENTS.md") { b.say(.user, s) }
+                    if !s.hasPrefix("<") && !s.hasPrefix("# AGENTS.md") { b.say(.user, s, at: isoDate(line["timestamp"])) }
                 }
             case "assistant": b.say(.assistant, parts.joined(separator: "\n\n"))
             default: break
@@ -118,15 +126,16 @@ func claudeTranscript(_ path: String) throws -> [Message] {
               line["isSidechain"] as? Bool != true, line["isMeta"] as? Bool != true,
               line["isCompactSummary"] as? Bool != true,
               let message = line["message"] as? [String: Any] else { continue }
+        let date = isoDate(line["timestamp"])
         if let s = message["content"] as? String {
-            if type == "user", let t = claudeUserText(s.trimmingCharacters(in: .whitespacesAndNewlines)) { b.say(.user, t) }
+            if type == "user", let t = claudeUserText(s.trimmingCharacters(in: .whitespacesAndNewlines)) { b.say(.user, t, at: date) }
             continue
         }
         for block in message["content"] as? [[String: Any]] ?? [] {
             switch (type, block["type"] as? String) {
             case ("user", "text"):
-                if let t = claudeUserText((block["text"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)) { b.say(.user, t) }
-            case ("user", "image"): b.say(.user, String(localized: "[Image]"))
+                if let t = claudeUserText((block["text"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)) { b.say(.user, t, at: date) }
+            case ("user", "image"): b.say(.user, String(localized: "[Image]"), at: date)
             case ("assistant", "text"): b.say(.assistant, block["text"] as? String ?? "")
             case ("assistant", "tool_use"): b.tool()
             default: break
@@ -140,10 +149,10 @@ func copilotTranscript(_ id: String) throws -> [Message] {
     var b = TranscriptBuilder()
     let escaped = id.replacingOccurrences(of: "'", with: "''")
     try query(home.appending(path: ".copilot/session-store.db"), """
-        SELECT COALESCE(user_message, ''), COALESCE(assistant_response, '')
+        SELECT COALESCE(user_message, ''), COALESCE(assistant_response, ''), COALESCE(timestamp, '')
         FROM turns WHERE session_id = '\(escaped)' ORDER BY turn_index
         """) { stmt in
-        b.say(.user, text(stmt, 0))
+        b.say(.user, text(stmt, 0), at: isoDate(text(stmt, 2)))
         b.say(.assistant, text(stmt, 1))
     }
     return b.messages
@@ -179,21 +188,61 @@ func protobufFields(_ bytes: ArraySlice<UInt8>) -> [(field: Int, bytes: ArraySli
     return fields
 }
 
+/// The first varint value of a field in one protobuf message
+func protobufVarint(_ bytes: ArraySlice<UInt8>, field: Int) -> Int? {
+    var i = bytes.startIndex
+    func varint() -> Int? {
+        var value = 0, shift = 0
+        while i < bytes.endIndex, shift < 64 {
+            let byte = bytes[i]
+            i += 1
+            value |= Int(byte & 0x7f) << shift
+            if byte < 0x80 { return value }
+            shift += 7
+        }
+        return nil
+    }
+    while i < bytes.endIndex, let key = varint() {
+        switch key & 7 {
+        case 0:
+            guard let value = varint() else { return nil }
+            if key >> 3 == field { return value }
+        case 1: i += 8
+        case 5: i += 4
+        case 2:
+            guard let n = varint(), n >= 0, n <= bytes.endIndex - i else { return nil }
+            i += n
+        default: return nil
+        }
+    }
+    return nil
+}
+
 /// Antigravity keeps each conversation's steps as undocumented protobuf in conversations/<id>.db.
-/// A user input step (14) holds the text in field 19.2; an agent step (15) holds its reply in 20.1 and each tool call in 20.7
+/// A user input step (14) holds the text in field 19.2; an agent step (15) holds its reply in 20.1 and each tool call in 20.7.
+/// A step's metadata starts with its creation time as a Timestamp in field 1.
 func antigravityTranscript(_ id: String) throws -> [Message] {
     let file = home.appending(path: ".gemini/antigravity-cli/conversations/\(id).db")
     guard exists(file) else { return try antigravitySearchText(id) }
     var b = TranscriptBuilder()
-    try query(file, "SELECT step_type, step_payload FROM steps ORDER BY idx") { stmt in
+    try query(file, "SELECT step_type, step_payload, metadata FROM steps ORDER BY idx") { stmt in
         let count = Int(sqlite3_column_bytes(stmt, 1))
         guard count > 0, let blob = sqlite3_column_blob(stmt, 1) else { return }
         let payload = ArraySlice(UnsafeBufferPointer(start: blob.assumingMemoryBound(to: UInt8.self), count: count))
         func string(_ bytes: ArraySlice<UInt8>) -> String { String(decoding: bytes, as: UTF8.self) }
         switch sqlite3_column_int(stmt, 0) {
         case 14:
+            var date: Date?
+            let metadataCount = Int(sqlite3_column_bytes(stmt, 2))
+            if metadataCount > 0, let blob = sqlite3_column_blob(stmt, 2) {
+                let metadata = ArraySlice(UnsafeBufferPointer(start: blob.assumingMemoryBound(to: UInt8.self), count: metadataCount))
+                if let time = protobufFields(metadata).first(where: { $0.field == 1 }),
+                   let seconds = protobufVarint(time.bytes, field: 1) {
+                    date = Date(timeIntervalSince1970: Double(seconds))
+                }
+            }
             for step in protobufFields(payload) where step.field == 19 {
-                for f in protobufFields(step.bytes) where f.field == 2 { b.say(.user, string(f.bytes)) }
+                for f in protobufFields(step.bytes) where f.field == 2 { b.say(.user, string(f.bytes), at: date) }
             }
         case 15:
             for step in protobufFields(payload) where step.field == 20 {
