@@ -19,7 +19,7 @@ A lightweight, native macOS list of your coding-agent sessions — [Codex](https
 |---|---|---|
 | Codex | `~/.codex/state_*.sqlite` (user-started threads) | `codex resume <id>` |
 | Claude Code | `~/.claude/projects/*/<id>.jsonl` (sub-agents left out) | `claude --resume <id>` |
-| Antigravity CLI | `~/.gemini/antigravity-cli/conversation_summaries.db` (top-level conversations) | `agy --conversation <id>` |
+| Antigravity CLI | `~/.gemini/antigravity-cli/conversation_summaries.db` (top-level conversations whose `conversations/<id>.db` still exists, as in `agy conversations list`) | `agy --conversation <id>` |
 | Copilot CLI | `~/.copilot/session-store.db` | `copilot --resume=<id>` |
 
 A tool that is not installed is simply skipped. Codex compresses older conversations to `.jsonl.zst`; reading those needs the `zstd` command (`brew install zstd`). Antigravity keeps each conversation's steps as undocumented protobuf in `~/.gemini/antigravity-cli/conversations/<id>.db`; Rejoin reads the user and agent text from there, and falls back to the text Antigravity indexes for search when that file is missing.
