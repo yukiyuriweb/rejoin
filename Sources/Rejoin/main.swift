@@ -221,7 +221,7 @@ func loadCopilot() throws -> [Session] {
 
 extension Tool {
     /// Only tools whose sessions can be removed without writing to their private databases
-    var canDelete: Bool { self == .codex || self == .claude }
+    var canDelete: Bool { self != .copilot }
 }
 
 func codexProcess(_ arguments: [String]) -> Process {
@@ -255,8 +255,25 @@ func runCodex(_ arguments: [String], failureMessage: String) throws {
     }
 }
 
-/// Codex deletes its own session for good with `codex delete`; a Claude Code transcript and
-/// its folder of sub-agents and tool results go to the Trash
+/// Antigravity deletes its own conversation for good with `agy conversations clean`.
+/// It exits successfully but deletes nothing when the conversation is open in another agy process.
+func runAgyClean(_ conversationID: String) throws {
+    let process = agyProcess(["conversations", "clean", "--yes", conversationID])
+    let output = Pipe()
+    process.standardOutput = output
+    process.standardError = output
+    process.standardInput = FileHandle.nullDevice
+    try process.run()
+    let message = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        .trimmingCharacters(in: .whitespacesAndNewlines)
+    process.waitUntilExit()
+    guard process.terminationStatus == 0, !message.contains("No conversations matched") else {
+        throw fail(message.isEmpty ? String(localized: "agy conversations clean failed") : message)
+    }
+}
+
+/// Codex deletes its own session for good with `codex delete` and Antigravity with `agy conversations clean`;
+/// a Claude Code transcript and its folder of sub-agents and tool results go to the Trash
 func deleteSession(_ session: Session) throws {
     switch session.tool {
     case .codex:
@@ -266,7 +283,9 @@ func deleteSession(_ session: Session) throws {
         let folder = file.deletingPathExtension()
         try FileManager.default.trashItem(at: file, resultingItemURL: nil)
         if exists(folder) { try FileManager.default.trashItem(at: folder, resultingItemURL: nil) }
-    case .antigravity, .copilot:
+    case .antigravity:
+        try runAgyClean(session.sessionID)
+    case .copilot:
         throw fail(String(localized: "\(session.tool.name) sessions cannot be deleted"))
     }
 }

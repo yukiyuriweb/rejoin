@@ -75,10 +75,15 @@
 "The sessions are deleted permanently with codex delete. This cannot be undone." = "codex delete でこれらのセッションを完全に削除します。元に戻せません。";
 "The conversation file is moved to the Trash." = "会話ファイルをゴミ箱に移します。";
 "The conversation files are moved to the Trash." = "これらの会話ファイルをゴミ箱に移します。";
-"Codex sessions are deleted permanently with codex delete and cannot be undone. Claude conversation files are moved to the Trash." = "Codex のセッションは codex delete で完全に削除されます（元に戻せません）。Claude の会話ファイルはゴミ箱に移されます。";
+"Codex sessions are deleted permanently with codex delete and cannot be undone." = "Codex のセッションは codex delete で完全に削除されます（元に戻せません）。";
+"Antigravity conversations are deleted permanently with agy conversations clean and cannot be undone." = "Antigravity の会話は agy conversations clean で完全に削除されます（元に戻せません）。";
+"Claude conversation files are moved to the Trash." = "Claude の会話ファイルはゴミ箱に移されます。";
+"The conversation is deleted permanently with agy conversations clean. This cannot be undone." = "agy conversations clean で会話を完全に削除します。元に戻せません。";
+"The conversations are deleted permanently with agy conversations clean. This cannot be undone." = "agy conversations clean でこれらの会話を完全に削除します。元に戻せません。";
 "^[%lld selected session](inflect: true) cannot be deleted and will be kept." = "選択中のうち削除できない%lld件はそのまま残ります。";
 "Could not delete the session" = "セッションを削除できませんでした";
 "codex delete failed" = "codex delete に失敗しました";
+"agy conversations clean failed" = "agy conversations clean に失敗しました";
 "%@ sessions cannot be deleted" = "%@ のセッションは削除できません";
 
 /* Mobile sharing */
