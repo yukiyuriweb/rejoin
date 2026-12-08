@@ -180,10 +180,15 @@ func claudeSession(_ file: URL) -> Session? {
     }
 }
 
-/// Antigravity CLI (agy): top-level conversations in ~/.gemini/antigravity-cli/conversation_summaries.db
+/// Antigravity CLI (agy): top-level conversations in ~/.gemini/antigravity-cli/conversation_summaries.db.
+/// `agy conversations clean` deletes conversations/<id>.db but leaves the summary row, so like
+/// `agy conversations list`, only conversations whose file still exists are listed.
 func loadAntigravity() throws -> [Session] {
-    let db = home.appending(path: ".gemini/antigravity-cli/conversation_summaries.db")
+    let root = home.appending(path: ".gemini/antigravity-cli")
+    let db = root.appending(path: "conversation_summaries.db")
     guard exists(db) else { return [] }
+    let saved = Set(((try? FileManager.default.contentsOfDirectory(atPath: root.appending(path: "conversations").path)) ?? [])
+        .filter { $0.hasSuffix(".db") }.map { String($0.dropLast(3)) })
     var result: [Session] = []
     try query(db, """
         SELECT conversation_id, COALESCE(NULLIF(title, ''), preview), workspace_uris,
@@ -191,6 +196,7 @@ func loadAntigravity() throws -> [Session] {
         FROM conversation_summaries
         WHERE step_count > 0 AND parent_conversation_id = '' AND nesting_depth = 0
         """) { stmt in
+        guard saved.contains(text(stmt, 0)) else { return }
         // workspace_uris is a JSON array of file:// URIs
         let uris = (try? JSONSerialization.jsonObject(with: Data(text(stmt, 2).utf8))) as? [String]
         let cwd = uris?.first.flatMap { URL(string: $0)?.path } ?? ""
