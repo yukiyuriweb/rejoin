@@ -509,19 +509,32 @@ struct ContentView: View {
     }
 
     func deleteMessage(for pending: PendingDelete) -> String {
-        let hasCodex = pending.sessions.contains { $0.tool == .codex }
-        let hasClaude = pending.sessions.contains { $0.tool == .claude }
+        let tools = Set(pending.sessions.map(\.tool))
         let main: String
-        if pending.sessions.count == 1 {
-            main = hasCodex
-                ? String(localized: "The session is deleted permanently with codex delete. This cannot be undone.")
-                : String(localized: "The conversation file is moved to the Trash.")
-        } else if hasCodex && hasClaude {
-            main = String(localized: "Codex sessions are deleted permanently with codex delete and cannot be undone. Claude conversation files are moved to the Trash.")
-        } else if hasCodex {
-            main = String(localized: "The sessions are deleted permanently with codex delete. This cannot be undone.")
+        if tools.count > 1 {
+            var lines: [String] = []
+            if tools.contains(.codex) {
+                lines.append(String(localized: "Codex sessions are deleted permanently with codex delete and cannot be undone."))
+            }
+            if tools.contains(.antigravity) {
+                lines.append(String(localized: "Antigravity conversations are deleted permanently with agy conversations clean and cannot be undone."))
+            }
+            if tools.contains(.claude) {
+                lines.append(String(localized: "Claude conversation files are moved to the Trash."))
+            }
+            main = lines.joined(separator: "\n")
+        } else if pending.sessions.count == 1 {
+            main = switch pending.sessions[0].tool {
+            case .codex: String(localized: "The session is deleted permanently with codex delete. This cannot be undone.")
+            case .antigravity: String(localized: "The conversation is deleted permanently with agy conversations clean. This cannot be undone.")
+            default: String(localized: "The conversation file is moved to the Trash.")
+            }
         } else {
-            main = String(localized: "The conversation files are moved to the Trash.")
+            main = switch pending.sessions[0].tool {
+            case .codex: String(localized: "The sessions are deleted permanently with codex delete. This cannot be undone.")
+            case .antigravity: String(localized: "The conversations are deleted permanently with agy conversations clean. This cannot be undone.")
+            default: String(localized: "The conversation files are moved to the Trash.")
+            }
         }
         guard pending.skippedCount > 0 else { return main }
         let skipped = String(localized: "^[\(pending.skippedCount) selected session](inflect: true) cannot be deleted and will be kept.")

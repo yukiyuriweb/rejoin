@@ -28,7 +28,7 @@ The first time Rejoin opens a terminal tab, macOS asks to let it control Ghostty
 
 Rejoin opens each tool's databases read-only. Codex archiving and restoring use `codex archive` and `codex unarchive`, so those changes are shared with Codex. Restore an archived Codex session in Rejoin before resuming it. Rejoin stores archive status for Claude Code, Antigravity, and Copilot in its own preferences.
 
-Rejoin deletes Codex sessions through `codex delete --force` and moves Claude Code's files to the Trash. It runs all Codex commands in a login shell so `codex` is found on your PATH. Antigravity and Copilot sessions cannot be deleted. The files Rejoin reads are internal to each tool, so a future update may change their format.
+Rejoin deletes Codex sessions through `codex delete --force`, Antigravity conversations through `agy conversations clean --yes`, and moves Claude Code's files to the Trash. It runs Codex and agy commands in a login shell so they are found on your PATH. An Antigravity conversation open in another agy process is not deleted. Copilot sessions cannot be deleted. The files Rejoin reads are internal to each tool, so a future update may change their format.
 
 ## Usage limits
 
