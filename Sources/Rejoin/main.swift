@@ -187,8 +187,11 @@ func loadAntigravity() throws -> [Session] {
     let root = home.appending(path: ".gemini/antigravity-cli")
     let db = root.appending(path: "conversation_summaries.db")
     guard exists(db) else { return [] }
-    let saved = Set(((try? FileManager.default.contentsOfDirectory(atPath: root.appending(path: "conversations").path)) ?? [])
+    let conversations = root.appending(path: "conversations")
+    guard exists(conversations) else { return [] }
+    let saved = Set(try FileManager.default.contentsOfDirectory(atPath: conversations.path)
         .filter { $0.hasSuffix(".db") }.map { String($0.dropLast(3)) })
+    guard !saved.isEmpty else { return [] }
     var result: [Session] = []
     try query(db, """
         SELECT conversation_id, COALESCE(NULLIF(title, ''), preview), workspace_uris,
