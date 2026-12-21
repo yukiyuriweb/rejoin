@@ -509,9 +509,7 @@ struct ContentView: View {
         Task {
             defer { isUpdatingHistory = false }
             do {
-                if try await !store.updateProjectHistory(directory) {
-                    historyMessage = String(localized: "No sessions have been updated since the last update.")
-                }
+                historyMessage = try await store.updateProjectHistory(directory)
             } catch {
                 historyMessage = error.localizedDescription
             }

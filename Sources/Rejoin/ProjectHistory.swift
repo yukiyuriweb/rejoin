@@ -47,8 +47,9 @@ enum ProjectHistory {
             .sorted { $0.updated < $1.updated }
     }
 
-    /// Writes the instructions and the conversations to one Markdown file for the history session to read
-    static func write(_ sessions: [Session], directory: String) throws -> URL {
+    /// Writes the instructions and the conversations to one Markdown file for the history session to read.
+    /// Also returns the titles of the sessions whose conversations could not be read; their errors are in the file.
+    static func write(_ sessions: [Session], directory: String) throws -> (file: URL, unreadable: [String]) {
         let name = Self.name(of: directory)
         var text = """
             # \(name) のプロジェクト記録の更新
@@ -72,6 +73,7 @@ enum ProjectHistory {
             - 最後に「未解決・保留中の検討」をまとめる。
 
             """
+        var unreadable: [String] = []
         for session in sessions {
             var messages: [Message] = []
             var readError: String?
@@ -85,6 +87,7 @@ enum ProjectHistory {
                 text += "- \(first == last ? first : "\(first) – \(last)")\n"
             }
             if let readError {
+                unreadable.append(session.title)
                 text += "\n（会話を読めませんでした: \(readError)）\n"
             } else if messages.isEmpty {
                 text += "\n（会話がありません）\n"
@@ -101,7 +104,7 @@ enum ProjectHistory {
         let file = folder.appending(path: "\(name)-\(stamp).md")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         try text.write(to: file, atomically: true, encoding: .utf8)
-        return file
+        return (file, unreadable)
     }
 
     /// Starts the history session under its own ID the first time, and resumes it after that

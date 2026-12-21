@@ -140,3 +140,4 @@
 "Project History" = "プロジェクト記録";
 "Project History: %@" = "プロジェクト記録: %@";
 "No sessions have been updated since the last update." = "前回の更新以降に更新されたセッションはありません。";
+"Could not read %lld conversations. Their errors are written in the file for the history session:" = "%lld件の会話を読めませんでした。エラーの内容は記録用のファイルに書いてあります:";
