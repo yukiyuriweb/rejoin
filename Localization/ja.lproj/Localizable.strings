@@ -136,3 +136,7 @@
 "Worked on: %lld" = "作業: %lld件";
 "New: %lld" = "新規: %lld件";
 "Reading conversations… %lld of %lld" = "会話を読み込み中… %lld / %lld";
+"Update Project History" = "プロジェクト記録を更新";
+"Project History" = "プロジェクト記録";
+"Project History: %@" = "プロジェクト記録: %@";
+"No sessions have been updated since the last update." = "前回の更新以降に更新されたセッションはありません。";

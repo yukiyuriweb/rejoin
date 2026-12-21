@@ -13,15 +13,21 @@ func appleScriptString(_ s: String) -> String {
 /// so the shell stays open after the agent exits
 @MainActor
 func openInTerminal(_ session: Session) {
+    openInTerminal(directory: session.cwd, command: session.command)
+}
+
+/// Opens a new terminal tab in the directory and types the command into its shell
+@MainActor
+func openInTerminal(directory: String, command: String) {
     let script: String
     if ghosttyURL != nil {
-        let cwd = session.cwd.isEmpty ? home.path : session.cwd
+        let cwd = directory.isEmpty ? home.path : directory
         script = """
             tell application "Ghostty"
                 activate
                 set cfg to new surface configuration
                 set initial working directory of cfg to \(appleScriptString(cwd))
-                set initial input of cfg to \(appleScriptString(session.command)) & linefeed
+                set initial input of cfg to \(appleScriptString(command)) & linefeed
                 if (count of windows) > 0 then
                     new tab in front window with configuration cfg
                 else
@@ -30,10 +36,11 @@ func openInTerminal(_ session: Session) {
             end tell
             """
     } else {
+        let commandWithCd = directory.isEmpty ? command : "cd \(shellQuote(directory)) && \(command)"
         script = """
             tell application "Terminal"
                 activate
-                do script \(appleScriptString(session.commandWithCd))
+                do script \(appleScriptString(commandWithCd))
             end tell
             """
     }

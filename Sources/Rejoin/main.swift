@@ -392,6 +392,26 @@ final class Store: ObservableObject {
         reloadUsage()
     }
 
+    /// Writes the directory's sessions since the last update to a file and opens its history session in the terminal to read it.
+    /// Returns false when there is nothing new to add.
+    func updateProjectHistory(_ directory: String) async throws -> Bool {
+        await reload().value
+        let sessionID = ProjectHistory.sessionIDs[directory] ?? UUID().uuidString.lowercased()
+        let historyID = "\(Tool.claude.rawValue):\(sessionID)"
+        let exists = sessions.contains { $0.id == historyID }
+        // A history session that never got going starts over with every session
+        let since = exists ? ProjectHistory.updated[directory].map(Date.init(timeIntervalSince1970:)) : nil
+        let pending = ProjectHistory.pending(sessions, in: directory, since: since)
+        guard !pending.isEmpty else { return false }
+        let started = Date.now
+        let file = try await Task.detached(priority: .userInitiated) { try ProjectHistory.write(pending, directory: directory) }.value
+        ProjectHistory.sessionIDs[directory] = sessionID
+        ProjectHistory.updated[directory] = started.timeIntervalSince1970
+        pinnedIDs.insert(historyID)
+        openInTerminal(directory: directory, command: ProjectHistory.command(sessionID: sessionID, exists: exists, directory: directory, file: file))
+        return true
+    }
+
     func setPinned(_ sessions: [Session], pinned: Bool) {
         let ids = Set(sessions.compactMap { session -> String? in
             guard !changingSessions.contains(session.id) else { return nil }
