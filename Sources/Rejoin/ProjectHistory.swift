@@ -18,6 +18,19 @@ enum ProjectHistory {
         set { UserDefaults.standard.set(newValue, forKey: updatedKey) }
     }
 
+    /// The directory without a trailing slash, so it is the same key however it was given
+    static func normalized(_ directory: String) -> String {
+        var directory = directory
+        while directory.count > 1 && directory.hasSuffix("/") { directory.removeLast() }
+        return directory
+    }
+
+    /// The directory's name for file names and titles; the root directory has none of its own
+    static func name(of directory: String) -> String {
+        let name = URL(fileURLWithPath: directory).lastPathComponent
+        return name.isEmpty || name == "/" ? "root" : name
+    }
+
     static var folder: URL {
         let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
         return caches.appending(path: Bundle.main.bundleIdentifier ?? "local.rejoin").appending(path: "history")
@@ -36,7 +49,7 @@ enum ProjectHistory {
 
     /// Writes the instructions and the conversations to one Markdown file for the history session to read
     static func write(_ sessions: [Session], directory: String) throws -> URL {
-        let name = URL(fileURLWithPath: directory).lastPathComponent
+        let name = Self.name(of: directory)
         var text = """
             # \(name) のプロジェクト記録の更新
 
@@ -93,7 +106,7 @@ enum ProjectHistory {
 
     /// Starts the history session under its own ID the first time, and resumes it after that
     static func command(sessionID: String, exists: Bool, directory: String, file: URL) -> String {
-        let name = String(localized: "Project History: \(URL(fileURLWithPath: directory).lastPathComponent)")
+        let name = String(localized: "Project History: \(Self.name(of: directory))")
         let prompt = "\(file.path) を読み、冒頭の指示に従ってプロジェクト記録を更新してください。"
         let session = exists ? "--resume \(sessionID)" : "--session-id \(sessionID) --name \(shellQuote(name))"
         return "claude \(session) --add-dir \(shellQuote(folder.path)) \(shellQuote(prompt))"

@@ -395,24 +395,34 @@ final class Store: ObservableObject {
     /// Writes the directory's sessions since the last update to a file and opens its history session in the terminal to read it.
     /// Returns false when there is nothing new to add.
     func updateProjectHistory(_ directory: String) async throws -> Bool {
-        // Taken before reloading, so a session updated while reloading is picked up next time
+        let directory = ProjectHistory.normalized(directory)
+        // Taken before loading, so a session updated while loading is picked up next time
         let started = Date.now
-        await reload().value
+        // Every loader must succeed: a missing history session would otherwise be started over with every session
+        let result = await Task.detached(priority: .userInitiated) { loadAll(requireComplete: true) }.value
+        guard result.errors.isEmpty else {
+            throw fail(result.errors.joined(separator: "\n"))
+        }
+        let all = withLocalState(result.sessions)
         let sessionID = ProjectHistory.sessionIDs[directory] ?? UUID().uuidString.lowercased()
         let historyID = "\(Tool.claude.rawValue):\(sessionID)"
-        let exists = sessions.contains { $0.id == historyID }
+        let history = all.first { $0.id == historyID }
+        let exists = history != nil
         // A history session that never got going starts over with every session
         let since = exists ? ProjectHistory.updated[directory].map(Date.init(timeIntervalSince1970:)) : nil
-        let pending = ProjectHistory.pending(sessions, in: directory, since: since)
+        let pending = ProjectHistory.pending(all, in: directory, since: since)
         guard !pending.isEmpty else { return false }
         let file = try await Task.detached(priority: .userInitiated) { try ProjectHistory.write(pending, directory: directory) }.value
         ProjectHistory.sessionIDs[directory] = sessionID
         // When the terminal does not open, the same sessions are handed over next time
         guard openInTerminal(directory: directory, command: ProjectHistory.command(sessionID: sessionID, exists: exists, directory: directory, file: file)) else { return true }
         ProjectHistory.updated[directory] = started.timeIntervalSince1970
-        pinnedIDs.insert(historyID)
-        for index in sessions.indices where sessions[index].id == historyID {
-            sessions[index].isPinned = true
+        // Archived sessions are not pinned, as with setPinned
+        if history?.isArchived != true {
+            pinnedIDs.insert(historyID)
+            for index in sessions.indices where sessions[index].id == historyID {
+                sessions[index].isPinned = true
+            }
         }
         return true
     }
