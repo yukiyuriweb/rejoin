@@ -227,6 +227,8 @@ struct ContentView: View {
     @State private var filter: SessionFilter = .active
     @State private var pendingDelete: PendingDelete?
     @State private var showingMobileSharing = false
+    @State private var isUpdatingHistory = false
+    @State private var historyMessage: String?
 
     var sidebarSessions: [Session] {
         store.sessions.filter(filter.includes)
@@ -305,6 +307,15 @@ struct ContentView: View {
                 if !selected.isEmpty { ArchiveButton(sessions: selected) }
             }
             ToolbarItem(placement: .primaryAction) {
+                if case .folder(let cwd) = selection, !cwd.isEmpty {
+                    Button { updateHistory(cwd) } label: {
+                        Label("Update Project History", systemImage: "book.pages")
+                    }
+                    .disabled(isUpdatingHistory)
+                    .help(String(localized: "Update Project History") + ": " + folderName(cwd))
+                }
+            }
+            ToolbarItem(placement: .primaryAction) {
                 Button { showingMobileSharing = true } label: {
                     Label("Mobile Sharing", systemImage: "iphone")
                 }
@@ -332,6 +343,10 @@ struct ContentView: View {
         .alert("Could not delete the session", isPresented: Binding(get: { store.deleteError != nil }, set: { if !$0 { store.deleteError = nil } })) {
         } message: {
             Text(store.deleteError ?? "")
+        }
+        .alert("Project History", isPresented: Binding(get: { historyMessage != nil }, set: { if !$0 { historyMessage = nil } })) {
+        } message: {
+            Text(historyMessage ?? "")
         }
         .alert("Could not change the archive status", isPresented: Binding(get: { store.archiveError != nil }, set: { if !$0 { store.archiveError = nil } })) {
         } message: {
@@ -487,6 +502,18 @@ struct ContentView: View {
 
     func sessions(for ids: Set<String>) -> [Session] {
         shownSessions.filter { ids.contains($0.id) }
+    }
+
+    func updateHistory(_ directory: String) {
+        isUpdatingHistory = true
+        Task {
+            defer { isUpdatingHistory = false }
+            do {
+                historyMessage = try await store.updateProjectHistory(directory)
+            } catch {
+                historyMessage = error.localizedDescription
+            }
+        }
     }
 
     func canDelete(_ session: Session) -> Bool {

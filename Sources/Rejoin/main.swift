@@ -392,6 +392,46 @@ final class Store: ObservableObject {
         reloadUsage()
     }
 
+    /// Writes the directory's sessions since the last update to a file and opens its history session in the terminal to read it.
+    /// Returns a message to show: that there was nothing new to add, or which conversations could not be read.
+    func updateProjectHistory(_ directory: String) async throws -> String? {
+        let directory = ProjectHistory.normalized(directory)
+        // Taken before loading, so a session updated while loading is picked up next time
+        // Whole seconds, as Antigravity and Copilot keep their update times in whole seconds
+        let started = Date.now.timeIntervalSince1970.rounded(.down)
+        // Every loader must succeed: a missing history session would otherwise be started over with every session
+        let result = await Task.detached(priority: .userInitiated) { loadAll(requireComplete: true) }.value
+        guard result.errors.isEmpty else {
+            throw fail(result.errors.joined(separator: "\n"))
+        }
+        let all = withLocalState(result.sessions)
+        let sessionID = ProjectHistory.sessionIDs[directory] ?? UUID().uuidString.lowercased()
+        let historyID = "\(Tool.claude.rawValue):\(sessionID)"
+        let history = all.first { $0.id == historyID }
+        let exists = history != nil
+        // A history session that never got going starts over with every session
+        let since = exists ? ProjectHistory.updated[directory].map(Date.init(timeIntervalSince1970:)) : nil
+        let pending = ProjectHistory.pending(all, in: directory, since: since)
+        guard !pending.isEmpty else {
+            return String(localized: "No sessions have been updated since the last update.")
+        }
+        let (file, unreadable) = try await Task.detached(priority: .userInitiated) { try ProjectHistory.write(pending, directory: directory) }.value
+        ProjectHistory.sessionIDs[directory] = sessionID
+        // When the terminal does not open, the same sessions are handed over next time
+        guard openInTerminal(directory: directory, command: ProjectHistory.command(sessionID: sessionID, exists: exists, directory: directory, file: file)) else { return nil }
+        ProjectHistory.updated[directory] = started
+        // Archived sessions are not pinned, as with setPinned
+        if history?.isArchived != true {
+            pinnedIDs.insert(historyID)
+            for index in sessions.indices where sessions[index].id == historyID {
+                sessions[index].isPinned = true
+            }
+        }
+        // They are not handed over again, so the user is told which ones to look at
+        guard !unreadable.isEmpty else { return nil }
+        return String(localized: "Could not read \(unreadable.count) conversations. Their errors are written in the file for the history session:") + "\n" + unreadable.joined(separator: "\n")
+    }
+
     func setPinned(_ sessions: [Session], pinned: Bool) {
         let ids = Set(sessions.compactMap { session -> String? in
             guard !changingSessions.contains(session.id) else { return nil }
