@@ -16,9 +16,10 @@ func openInTerminal(_ session: Session) {
     openInTerminal(directory: session.cwd, command: session.command)
 }
 
-/// Opens a new terminal tab in the directory and types the command into its shell
-@MainActor
-func openInTerminal(directory: String, command: String) {
+/// Opens a new terminal tab in the directory and types the command into its shell.
+/// Returns false, after telling the user, when the terminal could not be opened.
+@MainActor @discardableResult
+func openInTerminal(directory: String, command: String) -> Bool {
     let script: String
     if ghosttyURL != nil {
         let cwd = directory.isEmpty ? home.path : directory
@@ -51,5 +52,7 @@ func openInTerminal(directory: String, command: String) {
         alert.messageText = String(localized: "Could not open \(terminalName)")
         alert.informativeText = error[NSAppleScript.errorMessage] as? String ?? ""
         alert.runModal()
+        return false
     }
+    return true
 }

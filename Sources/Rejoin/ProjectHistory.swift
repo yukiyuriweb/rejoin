@@ -27,8 +27,9 @@ enum ProjectHistory {
     /// History sessions are left out. Until the history session exists, every session is new to it.
     static func pending(_ sessions: [Session], in directory: String, since: Date?) -> [Session] {
         let historyIDs = Set(sessionIDs.values.map { "\(Tool.claude.rawValue):\($0)" })
+        let prefix = directory.hasSuffix("/") ? directory : directory + "/"
         return sessions
-            .filter { $0.cwd == directory || $0.cwd.hasPrefix(directory + "/") }
+            .filter { $0.cwd == directory || $0.cwd.hasPrefix(prefix) }
             .filter { session in !historyIDs.contains(session.id) && since.map { session.updated > $0 } ?? true }
             .sorted { $0.updated < $1.updated }
     }
@@ -59,7 +60,9 @@ enum ProjectHistory {
 
             """
         for session in sessions {
-            let messages = (try? loadTranscript(session)) ?? []
+            var messages: [Message] = []
+            var readError: String?
+            do { messages = try loadTranscript(session) } catch { readError = error.localizedDescription }
             let dates = messages.compactMap(\.date)
             let period = [dates.min(), dates.max()].compactMap { $0.map(dayKey) }
             text += "\n---\n\n## \(session.title)\n\n"
@@ -68,7 +71,11 @@ enum ProjectHistory {
             if let first = period.first, let last = period.last {
                 text += "- \(first == last ? first : "\(first) – \(last)")\n"
             }
-            if messages.isEmpty { text += "\n（会話を読めませんでした）\n" }
+            if let readError {
+                text += "\n（会話を読めませんでした: \(readError)）\n"
+            } else if messages.isEmpty {
+                text += "\n（会話がありません）\n"
+            }
             for message in messages {
                 switch message.role {
                 case .user: text += "\n### 依頼者\n\n\(message.text)\n"
