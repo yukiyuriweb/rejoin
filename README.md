@@ -81,8 +81,8 @@ The export contains titles, timestamps, archive and pin status, messages, and to
 
 ## macOS requirements
 
-- macOS 26 or later
-- Xcode or the Xcode Command Line Tools (Swift 6)
+- macOS 27 or later
+- Xcode 27 or later (Swift 6.4+)
 
 ## Build
 
