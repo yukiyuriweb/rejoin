@@ -213,6 +213,7 @@ private struct AntigravityUsageCard: View {
             Text(verbatim: title)
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.secondary)
+                .accessibilityAddTraits(.isHeader)
             UsageRingPair(snapshot: snapshot, color: color, now: now)
         }
     }
@@ -247,7 +248,7 @@ private struct UsageRing: View {
             ZStack {
                 Circle()
                     .stroke(.quaternary, lineWidth: 6)
-                if let remaining {
+                if let remaining, remaining > 0 {
                     Circle()
                         .trim(from: 0, to: remaining)
                         .stroke(color, style: StrokeStyle(lineWidth: 6, lineCap: .round))
