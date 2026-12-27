@@ -322,7 +322,7 @@ final class Store: ObservableObject {
     @Published var deleteError: String?
     @Published var archiveError: String?
     @Published private(set) var claudeUsage: UsageSnapshot?
-    @Published private(set) var geminiUsage: UsageSnapshot?
+    @Published private(set) var antigravityUsage: AntigravityUsageSnapshot?
     @Published private(set) var isRefreshingUsage = false
     @Published private(set) var changingSessions = Set<String>()
 
@@ -382,7 +382,7 @@ final class Store: ObservableObject {
         guard !isRefreshingUsage else { return }
         isRefreshingUsage = true
         Task {
-            geminiUsage = await Task.detached(priority: .utility) { GeminiUsage.load() }.value
+            antigravityUsage = await Task.detached(priority: .utility) { AntigravityUsage.load() }.value
             isRefreshingUsage = false
         }
     }
