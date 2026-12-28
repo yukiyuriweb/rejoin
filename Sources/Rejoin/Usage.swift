@@ -68,7 +68,20 @@ enum ClaudeUsage {
     }
 }
 
-enum GeminiUsage {
+struct AntigravityUsageSnapshot: Sendable {
+    let gemini: UsageSnapshot?
+    let claude: UsageSnapshot?
+    let receivedAt: Date
+
+    init?(gemini: UsageSnapshot?, claude: UsageSnapshot?, receivedAt: Date = .now) {
+        guard gemini != nil || claude != nil else { return nil }
+        self.gemini = gemini
+        self.claude = claude
+        self.receivedAt = receivedAt
+    }
+}
+
+enum AntigravityUsage {
     private struct Response: Decodable {
         struct Command: Decodable {
             struct Payload: Decodable {
@@ -94,6 +107,20 @@ enum GeminiUsage {
                         return name?.localizedCaseInsensitiveContains("gemini") == true
                     }
 
+                    var isClaude: Bool {
+                        if buckets?.contains(where: { $0.id?.hasPrefix("3p-") == true }) == true {
+                            return true
+                        }
+                        return name?.localizedCaseInsensitiveContains("claude") == true
+                    }
+
+                    func snapshot(fiveHourID: String, weeklyID: String) -> UsageSnapshot? {
+                        UsageSnapshot(
+                            fiveHour: usage(window: "5h", id: fiveHourID),
+                            weekly: usage(window: "weekly", id: weeklyID)
+                        )
+                    }
+
                     func usage(window target: String, id targetID: String) -> UsageWindow? {
                         buckets?.first { $0.window == target || $0.id == targetID }?.usage
                     }
@@ -108,17 +135,16 @@ enum GeminiUsage {
         let status: String?
         let command: Command?
 
-        var snapshot: UsageSnapshot? {
+        var snapshot: AntigravityUsageSnapshot? {
             if let status, status != "SUCCESS" { return nil }
-            guard let group = command?.data?.groups?.first(where: \.isGemini) else { return nil }
-            return UsageSnapshot(
-                fiveHour: group.usage(window: "5h", id: "gemini-5h"),
-                weekly: group.usage(window: "weekly", id: "gemini-weekly")
-            )
+            let groups = command?.data?.groups ?? []
+            let gemini = groups.first(where: \.isGemini)?.snapshot(fiveHourID: "gemini-5h", weeklyID: "gemini-weekly")
+            let claude = groups.first(where: \.isClaude)?.snapshot(fiveHourID: "3p-5h", weeklyID: "3p-weekly")
+            return AntigravityUsageSnapshot(gemini: gemini, claude: claude)
         }
     }
 
-    static func parse(_ data: Data) -> UsageSnapshot? {
+    static func parse(_ data: Data) -> AntigravityUsageSnapshot? {
         let decoder = JSONDecoder()
         if let snapshot = try? decoder.decode(Response.self, from: data).snapshot {
             return snapshot
@@ -131,7 +157,7 @@ enum GeminiUsage {
         return nil
     }
 
-    static func load(timeout: TimeInterval = 15) -> UsageSnapshot? {
+    static func load(timeout: TimeInterval = 15) -> AntigravityUsageSnapshot? {
         let process = agyProcess(["usage", "--json"])
         let output = Pipe()
         process.standardInput = FileHandle.nullDevice

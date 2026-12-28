@@ -33,7 +33,7 @@ struct UsageMenu: View {
                 GlassEffectContainer(spacing: 0) {
                     VStack(spacing: 10) {
                         UsageCard(tool: .claude, snapshot: store.claudeUsage, now: context.date)
-                        UsageCard(tool: .antigravity, snapshot: store.geminiUsage, now: context.date)
+                        AntigravityUsageCard(snapshot: store.antigravityUsage, now: context.date)
                     }
                 }
             }
@@ -140,7 +140,6 @@ private struct UsageCard: View {
     private var title: String {
         switch tool {
         case .claude: "Claude Code"
-        case .antigravity: "Gemini"
         default: tool.name
         }
     }
@@ -156,7 +155,7 @@ private struct UsageCard: View {
                 Spacer()
                 if tool == .claude, let executable = Bundle.main.executableURL {
                     if let receivedAt = snapshot?.receivedAt {
-                        Text("Received \(shortTime(receivedAt))")
+                        Text("Received \(shortUsageTime(receivedAt, now: now))")
                             .font(.caption2)
                             .foregroundStyle(.secondary)
                             .help(Text("Received \(receivedAt.formatted(date: .abbreviated, time: .standard))"))
@@ -179,55 +178,110 @@ private struct UsageCard: View {
                 }
             }
 
-            quota("5h", label: "5h left", snapshot?.fiveHour)
-            quota("wk", label: "Weekly left", snapshot?.weekly)
+            UsageRingPair(snapshot: snapshot, color: tool.color, now: now)
+        }
+        .padding(12)
+        .glassEffect(.regular, in: .rect(cornerRadius: 20))
+    }
+}
+
+private struct AntigravityUsageCard: View {
+    let snapshot: AntigravityUsageSnapshot?
+    let now: Date
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                ToolIcon(tool: .antigravity, size: 24)
+                    .accessibilityHidden(true)
+                Text(Tool.antigravity.name)
+                    .font(.subheadline.weight(.semibold))
+                    .accessibilityAddTraits(.isHeader)
+                Spacer()
+            }
+
+            modelSection("Gemini", snapshot: snapshot?.gemini, color: Tool.antigravity.color)
+            Divider()
+            modelSection("Claude", snapshot: snapshot?.claude, color: Tool.claude.color)
         }
         .padding(12)
         .glassEffect(.regular, in: .rect(cornerRadius: 20))
     }
 
-    private func quota(_ period: String, label: LocalizedStringKey, _ usage: UsageWindow?) -> some View {
-        let current = usage.flatMap { $0.isCurrent(at: now) ? $0 : nil }
-        let remaining = current.map { $0.remainingPercent / 100 }
-        let percent = remaining.map { $0.formatted(.percent.precision(.fractionLength(0...1))) } ?? "—"
+    private func modelSection(_ title: String, snapshot: UsageSnapshot?, color: Color) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(verbatim: title)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .accessibilityAddTraits(.isHeader)
+            UsageRingPair(snapshot: snapshot, color: color, now: now)
+        }
+    }
+}
 
-        return VStack(spacing: 5) {
-            HStack {
-                Text(verbatim: "\(percent) / \(period)")
-                    .font(.callout.weight(.semibold).monospacedDigit())
+private struct UsageRingPair: View {
+    let snapshot: UsageSnapshot?
+    let color: Color
+    let now: Date
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            UsageRing(period: "5h", label: "5h left", usage: snapshot?.fiveHour, color: color, now: now)
+            UsageRing(period: "wk", label: "Weekly left", usage: snapshot?.weekly, color: color, now: now)
+        }
+    }
+}
+
+private struct UsageRing: View {
+    let period: String
+    let label: LocalizedStringKey
+    let usage: UsageWindow?
+    let color: Color
+    let now: Date
+
+    var body: some View {
+        let current = usage.flatMap { $0.isCurrent(at: now) ? $0 : nil }
+        let remaining = current.map { min(max($0.remainingPercent / 100, 0), 1) }
+        let percent = remaining.map { $0.formatted(.percent.precision(.fractionLength(0))) } ?? "—"
+
+        VStack(spacing: 6) {
+            ZStack {
+                Circle()
+                    .stroke(.quaternary, lineWidth: 6)
+                if let remaining, remaining > 0 {
+                    Circle()
+                        .trim(from: 0, to: remaining)
+                        .stroke(color, style: StrokeStyle(lineWidth: 6, lineCap: .round))
+                        .rotationEffect(.degrees(-90))
+                }
+                Text(verbatim: percent)
+                    .font(.system(size: 14, weight: .semibold).monospacedDigit())
                     .accessibilityLabel(Text(label))
                     .accessibilityValue(Text(verbatim: percent))
-                Spacer()
+            }
+            .frame(width: 62, height: 62)
+
+            VStack(spacing: 2) {
+                Text(verbatim: period)
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.secondary)
                 if let reset = current?.resetsAt {
-                    let time = shortTime(reset)
+                    let time = shortUsageTime(reset, now: now)
                     Label(time, systemImage: "arrow.clockwise")
-                        .font(.caption.monospacedDigit())
+                        .font(.caption2.monospacedDigit())
                         .foregroundStyle(.secondary)
                         .accessibilityLabel(Text("Resets \(time)"))
                         .help(Text("Resets \(reset.formatted(date: .abbreviated, time: .standard))"))
                 }
             }
-
-            GeometryReader { geometry in
-                Capsule()
-                    .fill(.quaternary)
-                    .overlay(alignment: .leading) {
-                        if let remaining {
-                            Capsule()
-                                .fill(tool.color)
-                                .frame(width: geometry.size.width * remaining)
-                        }
-                    }
-            }
-            .frame(height: 4)
-            .accessibilityHidden(true)
         }
+        .frame(maxWidth: .infinity)
     }
+}
 
-    private func shortTime(_ date: Date) -> String {
-        if Calendar.current.isDate(date, inSameDayAs: now) {
-            return date.formatted(date: .omitted, time: .shortened)
-        }
-        return date.formatted(.dateTime.month(.defaultDigits).day().hour().minute())
+private func shortUsageTime(_ date: Date, now: Date) -> String {
+    if Calendar.current.isDate(date, inSameDayAs: now) {
+        return date.formatted(date: .omitted, time: .shortened)
     }
+    return date.formatted(.dateTime.month(.defaultDigits).day().hour().minute())
 }
