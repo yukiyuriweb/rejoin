@@ -363,7 +363,6 @@ struct ContentView: View {
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             store.refresh()
         }
-        .task { store.reloadUsage() }
     }
 
     var sidebar: some View {

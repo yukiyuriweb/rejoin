@@ -4,7 +4,6 @@ import SwiftUI
 @MainActor
 final class RejoinAppDelegate: NSObject, NSApplicationDelegate {
     let store = Store()
-    private weak var mainWindow: NSWindow?
     private var openWindow: OpenWindowAction?
     private var periodicSync: Task<Void, Never>?
 
@@ -21,30 +20,18 @@ final class RejoinAppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
-        guard sender.activationPolicy() == .accessory else { return true }
+        guard !hasVisibleWindows else { return true }
         showMainWindow()
         return false
     }
 
     func trackMainWindow(_ window: NSWindow, openWindow: OpenWindowAction) {
         self.openWindow = openWindow
-        guard mainWindow !== window else { return }
-        if let mainWindow {
-            NotificationCenter.default.removeObserver(self, name: NSWindow.willCloseNotification, object: mainWindow)
-        }
-        mainWindow = window
-        NotificationCenter.default.addObserver(self, selector: #selector(mainWindowWillClose(_:)),
-                                               name: NSWindow.willCloseNotification, object: window)
     }
 
     func showMainWindow() {
-        NSApp.setActivationPolicy(.regular)
         openWindow?(id: "main")
         NSApp.activate()
-    }
-
-    @objc private func mainWindowWillClose(_ notification: Notification) {
-        NSApp.setActivationPolicy(.accessory)
     }
 }
 
