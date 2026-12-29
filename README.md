@@ -31,19 +31,6 @@ Rejoin opens each tool's databases read-only. Codex archiving and restoring use 
 
 Rejoin deletes Codex sessions through `codex delete --force`, Antigravity conversations through `agy conversations clean --yes`, and moves Claude Code's files to the Trash. It runs Codex and agy commands in a login shell so they are found on your PATH. An Antigravity conversation open in another agy process is not deleted. Copilot sessions cannot be deleted. The files Rejoin reads are internal to each tool, so a future update may change their format.
 
-## Usage limits
-
-Click the gauge icon in the macOS menu bar to see your usage and reset times in local time. Gemini reads the active Antigravity account's Gemini model limits through `agy usage --json`. Open the panel or click its refresh button to reload usage. A missing or expired window displays `—` until a current value arrives.
-
-Closing the Rejoin window removes it from the Dock and the ⌘Tab switcher while keeping the gauge in the menu bar. Open the usage panel and choose **Open Rejoin** to bring the window back. The **…** menu lets you refresh, toggle Open at Login, or quit.
-
-Claude Code reports limits through its [status line](https://code.claude.com/docs/en/statusline) after an API response on supported plans. Set up the connection once in your Claude Code settings, normally `~/.claude/settings.json`.
-
-- If you already have a `statusLine.command`, open the **Claude Code** setup menu in the usage panel and choose **Copy Claude Code Usage Pipe**. Prepend the copied text to the existing command. If the existing command contains several shell statements, group those statements with `{ …; }` so that the original command block receives the input. Keep the other settings in `statusLine`.
-- If you have no status line, choose **Copy Claude Code Usage Command** and set `statusLine` to an object with `"type": "command"` and the copied text as its `"command"` value.
-
-Start a new Claude Code session and let it finish a response, then open or refresh the usage panel. Rejoin shows the last quota data it received and its receipt time. The bridge stores only quota values, reset times, and the receipt time. If the app moves, copy the command again from its new location.
-
 ## Android session viewer
 
 Rejoin for Android reads all sessions uploaded from the Mac app, including archived sessions. It supports search, archive filters, conversation rendering, and offline reading of the conversations from the last successful sync.

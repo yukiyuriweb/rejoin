@@ -4,7 +4,6 @@ import SwiftUI
 @MainActor
 final class RejoinAppDelegate: NSObject, NSApplicationDelegate {
     let store = Store()
-    private weak var mainWindow: NSWindow?
     private var openWindow: OpenWindowAction?
     private var periodicSync: Task<Void, Never>?
 
@@ -28,7 +27,6 @@ final class RejoinAppDelegate: NSObject, NSApplicationDelegate {
 
     func trackMainWindow(_ window: NSWindow, openWindow: OpenWindowAction) {
         self.openWindow = openWindow
-        mainWindow = window
     }
 
     func showMainWindow() {
