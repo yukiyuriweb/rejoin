@@ -321,9 +321,6 @@ final class Store: ObservableObject {
     @Published var errors: [String] = []
     @Published var deleteError: String?
     @Published var archiveError: String?
-    @Published private(set) var claudeUsage: UsageSnapshot?
-    @Published private(set) var antigravityUsage: AntigravityUsageSnapshot?
-    @Published private(set) var isRefreshingUsage = false
     @Published private(set) var changingSessions = Set<String>()
 
     let mobileSharing = MobileSharing()
@@ -377,19 +374,8 @@ final class Store: ObservableObject {
         }
     }
 
-    func reloadUsage() {
-        claudeUsage = ClaudeUsage.load()
-        guard !isRefreshingUsage else { return }
-        isRefreshingUsage = true
-        Task {
-            antigravityUsage = await Task.detached(priority: .utility) { AntigravityUsage.load() }.value
-            isRefreshingUsage = false
-        }
-    }
-
     func refresh() {
         reload()
-        reloadUsage()
     }
 
     /// Writes the directory's sessions since the last update to a file and opens its history session in the terminal to read it.
@@ -616,21 +602,7 @@ struct RejoinApp: App {
                 .environmentObject(appDelegate.store)
         }
         .defaultSize(width: 760, height: 460)
-
-        MenuBarExtra("Rejoin Usage", systemImage: "gauge.with.dots.needle.50percent") {
-            UsageMenu(showMainWindow: appDelegate.showMainWindow)
-                .environmentObject(appDelegate.store)
-        }
-        .menuBarExtraStyle(.window)
     }
 }
 
-if CommandLine.arguments.dropFirst().first == "--record-claude-usage" {
-    let input = FileHandle.standardInput.readDataToEndOfFile()
-    try? ClaudeUsage.record(input)
-    if CommandLine.arguments.dropFirst(2).first == "--passthrough" {
-        try? FileHandle.standardOutput.write(contentsOf: input)
-    }
-} else {
-    RejoinApp.main()
-}
+RejoinApp.main()
